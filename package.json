@@ -26,7 +26,7 @@
     "ffprobe"
   ],
   "bin": {
-    "deckprobe-mcp": "./dist/main.js"
+    "deckprobe-mcp": "dist/main.js"
   },
   "exports": {
     ".": {
