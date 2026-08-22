@@ -28,15 +28,21 @@ jobs:
 
       - run: npm ci
 
-      - name: Verify the tag matches the manifest version
+      - name: Verify the tag matches every declared version
         shell: bash
         run: |
           tag="${GITHUB_REF_NAME#v}"
           manifest="$(node -p "require('./package.json').version")"
-          if [ "$tag" != "$manifest" ]; then
-            echo "tag $GITHUB_REF_NAME does not match package.json version $manifest" >&2
-            exit 1
-          fi
+          server="$(node -p "require('./server.json').version")"
+          package="$(node -p "require('./server.json').packages[0].version")"
+          mismatch=0
+          for pair in "package.json:$manifest" "server.json:$server" "server.json/packages[0]:$package"; do
+            if [ "${pair#*:}" != "$tag" ]; then
+              echo "${pair%%:*} declares ${pair#*:}, but the tag is $tag" >&2
+              mismatch=1
+            fi
+          done
+          exit "$mismatch"
 
       - name: Test
         run: npm test
