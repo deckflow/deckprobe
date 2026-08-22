@@ -47,8 +47,35 @@ jobs:
       - name: Test
         run: npm test
 
+      # Makes a re-run safe: a version already on npm can never be republished,
+      # so the job would otherwise fail on the second attempt.
+      - name: Check whether this version is already on npm
+        id: published
+        shell: bash
+        run: |
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "$name@$version is already on npm — skipping publish."
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+            echo "$name@$version is not on npm yet."
+          fi
+
       - name: Publish
-        run: npm publish --provenance --access public
+        if: steps.published.outputs.already == 'false'
+        shell: bash
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::NPM_TOKEN is not configured, so this release cannot be published."
+            echo "Repository secrets are not shared between repositories, so a token set on"
+            echo "another deckflow repo does not apply here. Create an Automation token at"
+            echo "npmjs.com and add it with:"
+            echo "  gh secret set NPM_TOKEN -R ${{ github.repository }}"
+            exit 1
+          fi
+          npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
