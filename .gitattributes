@@ -1,0 +1,15 @@
+# Check every text file out with LF, on every platform. Without this a Windows
+# checkout gets CRLF and the formatter rejects the whole tree.
+* text=auto eol=lf
+
+# Test documents are inspected byte for byte; never let git rewrite them.
+*.pdf binary
+*.doc binary
+*.docx binary
+*.xls binary
+*.xlsx binary
+*.ppt binary
+*.pptx binary
+*.key binary
+*.numbers binary
+*.pages binary
