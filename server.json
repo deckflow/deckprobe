@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.deckflow/deckprobe",
-  "version": "0.1.0",
-  "description": "Inspect PDF, Microsoft Office, and Apple iWork documents without rendering them: page, slide, and sheet counts, metadata, encryption and macro signals, structure, and integrity, as bounded JSON with confidence and evidence.",
+  "version": "0.1.1",
+  "description": "Inspect PDF, Office, and iWork documents without rendering: counts, metadata, security signals",
   "websiteUrl": "https://github.com/deckflow/deckprobe-mcp-server",
   "repository": {
     "url": "https://github.com/deckflow/deckprobe-mcp-server",
@@ -13,7 +13,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@deckflow/deckprobe-mcp",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "transport": {
         "type": "stdio"
       },

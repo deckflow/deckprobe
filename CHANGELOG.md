@@ -9,6 +9,21 @@ range this release was built against is recorded under each entry.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-08-22
+
+### Added
+
+- `mcpName` in the published manifest. The MCP Registry reads it from the npm
+  package to verify that whoever publishes the listing owns the package, so
+  0.1.0 could be installed but not listed.
+
+### Fixed
+
+- Shortened the `server.json` description to the 100 characters the registry
+  schema allows.
+
+Engine: `@deckflow/deckprobe` ^2.4.0.
+
 ## [0.1.0] - 2026-08-22
 
 First release.
@@ -37,5 +52,6 @@ First release.
 
 Engine: `@deckflow/deckprobe` ^2.4.0.
 
-[Unreleased]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/deckflow/deckprobe-mcp-server/releases/tag/v0.1.0
