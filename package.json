@@ -1,0 +1,71 @@
+{
+  "name": "@deckflow/deckprobe-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for DeckProbe: inspect PDF, Microsoft Office, and Apple iWork documents without rendering them",
+  "type": "module",
+  "license": "MIT",
+  "author": "DeckFlow",
+  "homepage": "https://github.com/deckflow/deckprobe-mcp-server#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deckflow/deckprobe-mcp-server.git"
+  },
+  "bugs": {
+    "url": "https://github.com/deckflow/deckprobe-mcp-server/issues"
+  },
+  "keywords": [
+    "mcp",
+    "modelcontextprotocol",
+    "deckprobe",
+    "pdf",
+    "docx",
+    "xlsx",
+    "pptx",
+    "keynote",
+    "document-metadata",
+    "ffprobe"
+  ],
+  "bin": {
+    "deckprobe-mcp": "./dist/main.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check src tests",
+    "lint:fix": "biome check --write src tests",
+    "test": "npm run check && npm run lint && npm run build && vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@deckflow/deckprobe": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.14",
+    "@modelcontextprotocol/client": "^2.0.0",
+    "@types/node": "^24.10.1",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

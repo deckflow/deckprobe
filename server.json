@@ -1,0 +1,54 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.deckflow/deckprobe",
+  "version": "0.1.0",
+  "description": "Inspect PDF, Microsoft Office, and Apple iWork documents without rendering them: page, slide, and sheet counts, metadata, encryption and macro signals, structure, and integrity, as bounded JSON with confidence and evidence.",
+  "websiteUrl": "https://github.com/deckflow/deckprobe-mcp-server",
+  "repository": {
+    "url": "https://github.com/deckflow/deckprobe-mcp-server",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@deckflow/deckprobe-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "DECKPROBE_MCP_ROOTS",
+          "description": "Directories the server is allowed to read, separated like PATH. Unrestricted when unset.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "DECKPROBE_MCP_TIMEOUT_MS",
+          "description": "Hard per-call deadline on an engine process, in milliseconds. Defaults to 30000.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "DECKPROBE_MCP_MAX_CONCURRENCY",
+          "description": "Maximum engine processes running at once. Defaults to 4.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "DECKPROBE_MCP_MAX_BATCH",
+          "description": "Maximum paths accepted by one probe_batch call. Defaults to 64.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "DECKPROBE_MCP_BIN",
+          "description": "Path to a DeckProbe binary to use instead of the bundled one.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}
