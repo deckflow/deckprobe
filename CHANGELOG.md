@@ -9,6 +9,23 @@ range this release was built against is recorded under each entry.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-16
+
+### Changed
+
+- The engine dependency moves from `@deckflow/deckprobe` ^2.4.0 to `deckprobe`
+  2.8.0, the engine's new npm name, pinned exactly. `@deckflow/deckprobe` is no
+  longer published after 2.7.0. Tools, arguments, and results are unchanged.
+
+### Fixed
+
+- Through the engine update, `slide_count` with the `presentation-xml` path no
+  longer counts the slide references in PowerPoint section lists, which doubled
+  the count for sectioned decks
+  ([deckflow/deckprobe#15](https://github.com/deckflow/deckprobe/issues/15)).
+
+Engine: `deckprobe` 2.8.0.
+
 ## [0.1.1] - 2026-08-22
 
 ### Added

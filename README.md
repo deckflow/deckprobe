@@ -212,7 +212,7 @@ isolates untrusted parsing and can be killed outright. The engine is chosen in
 this order:
 
 1. `DECKPROBE_MCP_BIN`
-2. the binary that ships with this package's `@deckflow/deckprobe` dependency
+2. the binary that ships with this package's `deckprobe` dependency
 3. `deckprobe` on `PATH`
 4. the bundled WebAssembly engine
 

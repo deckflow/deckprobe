@@ -2,7 +2,7 @@ import { ServerError } from "../errors.js";
 import type { Engine, EngineOutcome, ProbeRequest } from "./types.js";
 import { exitCodeOf, isRecord } from "./types.js";
 
-type DeckProbeSdk = typeof import("@deckflow/deckprobe");
+type DeckProbeSdk = typeof import("deckprobe");
 
 /**
  * Fallback engine for platforms with no prebuilt DeckProbe binary. It runs the
@@ -21,7 +21,7 @@ export class WasmEngine implements Engine {
   #sdk: Promise<DeckProbeSdk> | undefined;
 
   #load(): Promise<DeckProbeSdk> {
-    this.#sdk ??= import("@deckflow/deckprobe").catch((error: unknown) => {
+    this.#sdk ??= import("deckprobe").catch((error: unknown) => {
       this.#sdk = undefined;
       throw new ServerError(
         "MCP_ENGINE_FAILURE",

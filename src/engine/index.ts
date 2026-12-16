@@ -38,7 +38,7 @@ interface PlatformModule {
 
 /**
  * Picks the engine, in the order documented in the README:
- * `DECKPROBE_MCP_BIN`, then the binary that came with the `@deckflow/deckprobe`
+ * `DECKPROBE_MCP_BIN`, then the binary that came with the `deckprobe`
  * dependency, then `deckprobe` on PATH, then the WebAssembly fallback.
  */
 export async function createEngine(config: Config): Promise<Engine> {
@@ -66,15 +66,18 @@ export async function createEngine(config: Config): Promise<Engine> {
  */
 async function resolvePackagedBinary(): Promise<string | undefined> {
   try {
-    const packageRoot = dirname(require.resolve("@deckflow/deckprobe/package.json"));
+    const engineManifest = require.resolve("deckprobe/package.json");
+    const packageRoot = dirname(engineManifest);
     const platformsUrl = pathToFileURL(join(packageRoot, "bin", "platforms.js"));
     const platforms = (await import(platformsUrl.href)) as PlatformModule;
 
     const platform = platforms.currentPlatform();
     if (!platform) return undefined;
 
+    // Resolve from the engine package, as its own launcher does: npm may nest
+    // the platform package under node_modules/deckprobe instead of hoisting it.
     const dependencyRoot = dirname(
-      require.resolve(`${platforms.packageName(platform)}/package.json`),
+      createRequire(engineManifest).resolve(`${platforms.packageName(platform)}/package.json`),
     );
     const binary = join(dependencyRoot, "bin", platforms.binaryName(platform));
     return existsSync(binary) ? binary : undefined;
