@@ -39,7 +39,7 @@ function workerFailure(event: ErrorEvent): string {
   return (
     `DeckProbe worker failed to load${location}. A bundler may have relocated ` +
     "the worker module or its WASM file; see the bundler notes in the " +
-    "@deckflow/deckprobe README."
+    "deckprobe README."
   );
 }
 

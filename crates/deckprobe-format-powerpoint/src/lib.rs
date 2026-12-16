@@ -7,9 +7,9 @@ use deckprobe_core::{
 };
 use deckprobe_format_ooxml::{
     OoxmlSession, app_properties_targets, common_path_targets, core_properties_targets,
-    count_unique_parts, deep_security_targets, element_text_map, first_element_attributes,
-    identity_path_evidence, inventory_targets, office_target_specs, package_security_targets,
-    readability_security_targets, run_common_path, start_elements_with_attributes,
+    count_unique_parts, deep_security_targets, element_text_map, elements_at_path_with_attributes,
+    first_element_attributes, identity_path_evidence, inventory_targets, office_target_specs,
+    package_security_targets, readability_security_targets, run_common_path,
 };
 use serde_json::json;
 
@@ -481,7 +481,12 @@ impl FormatDriver for PowerPointDriver {
                                 "missing ppt/presentation.xml".to_owned(),
                             )
                         })?;
-                    let slides = start_elements_with_attributes(&xml, "sldid");
+                    // Only the canonical p:presentation/p:sldIdLst lists slides.
+                    // Section lists (p14:sectionLst) reference the same IDs again.
+                    let slides = elements_at_path_with_attributes(
+                        &xml,
+                        &["presentation", "sldidlst", "sldid"],
+                    );
                     let hidden = slides
                         .iter()
                         .filter(|attrs| {

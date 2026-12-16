@@ -22,9 +22,10 @@ assert.equal(
   "npm and Cargo workspace versions must match",
 );
 
-// The CLI binary lives in per-platform optional dependencies. A version skew
-// here resolves an old binary against a new wrapper, or nothing at all, so pin
-// them to this package's exact version and check the matrix is complete.
+// The CLI launcher and the bounded Node backend run the native binary from
+// per-platform optional dependencies. A version skew here resolves an old
+// binary against a new wrapper, or nothing at all, so pin them to this
+// package's exact version and check the matrix is complete.
 const expected = platforms.map((platform) => packageName(platform)).sort();
 const declared = Object.keys(packageJson.optionalDependencies ?? {}).sort();
 assert.deepEqual(

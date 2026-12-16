@@ -31,7 +31,7 @@ const expectedVersion = JSON.parse(
 const workspace = mkdtempSync(join(tmpdir(), "deckprobe-node-"));
 
 try {
-  const modules = join(workspace, "node_modules", "@deckflow");
+  const modules = join(workspace, "node_modules");
   mkdirSync(modules, { recursive: true });
   const tarball = execFileSync("npm", ["pack", "--silent", "--pack-destination", workspace], {
     cwd: packageDirectory,
@@ -49,7 +49,7 @@ try {
 
   // The "node" condition must win here, and the browser build must stay
   // reachable so a bundler still gets the fetch-based entry.
-  const resolved = require.resolve("@deckflow/deckprobe");
+  const resolved = require.resolve("deckprobe");
   assert.match(
     resolved,
     /index\.node\.js$/,
@@ -81,7 +81,7 @@ import {
   schema,
   targets,
   version,
-} from "@deckflow/deckprobe";
+} from "deckprobe";
 
 const documents = ${JSON.stringify(documents.map((name) => join(fixtures, name)))};
 const pdf = ${JSON.stringify(join(fixtures, "pdf-metadata.pdf"))};

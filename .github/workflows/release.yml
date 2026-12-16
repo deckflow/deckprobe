@@ -327,6 +327,15 @@ jobs:
       - name: Build platform packages
         working-directory: packages/deckprobe-js
         run: node ./scripts/build-platform-packages.mjs --artifacts ../../target/distrib --out npm
+      # The publish job audits again after building, but by then these platform
+      # packages are already public. Fail here first so a known-vulnerable
+      # dependency tree cannot strand a half-published version. npm audit
+      # reads the committed lockfile; no install is needed. The gate covers
+      # what consumers install (--omit=dev): build and test tooling such as
+      # wasm-pack never ships in a published package.
+      - name: Audit published dependencies before publishing anything
+        working-directory: packages/deckprobe-js
+        run: npm audit --omit=dev --audit-level=high
       - name: Publish platform packages
         working-directory: packages/deckprobe-js
         shell: bash
@@ -350,7 +359,7 @@ jobs:
           done
 
   publish-npm:
-    name: Publish CLI and Browser SDK to npm
+    name: Publish deckprobe to npm
     needs:
       - host
       # The main package declares the platform packages as optional
@@ -385,14 +394,14 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Build the native CLI the launcher wraps
         run: cargo build --locked --release -p deckprobe
-      - name: Build and test CLI and Browser SDK
+      - name: Build and test the CLI launcher and SDK
         working-directory: packages/deckprobe-js
         run: |
           npm run build
           # Node/CLI parity depends on private fixtures enforced by the
           # promotion gate; the public repository intentionally excludes them.
           npm run test:public
-          npm audit --audit-level=high
+          npm audit --omit=dev --audit-level=high
           npm pack --dry-run --json
       - name: Verify tag and package versions
         working-directory: packages/deckprobe-js
@@ -404,7 +413,7 @@ jobs:
             echo "npm package version $package_version does not match tag $GITHUB_REF_NAME" >&2
             exit 1
           fi
-      - name: Publish Browser SDK
+      - name: Publish deckprobe
         working-directory: packages/deckprobe-js
         shell: bash
         env:
@@ -415,17 +424,24 @@ jobs:
           if [[ "$package_version" == *-* ]]; then
             publish_tag=next
           fi
+          # A rerun after a later job failed must not fail here.
+          if npm view "deckprobe@$package_version" version >/dev/null 2>&1; then
+            echo "deckprobe@$package_version is already published; skipping"
+            exit 0
+          fi
           # Publish the exact archive whose contents passed the pack gate. This
           # prevents a source-only package from being accepted when dist/ or
           # wasm/ was absent from the working tree.
           rm -f ./*.tgz
           npm pack --silent
-          tarball="deckflow-deckprobe-${package_version}.tgz"
+          tarball="deckprobe-${package_version}.tgz"
           # List once into a variable. Piping tar into `grep -q` makes grep exit
           # on the first match, GNU tar then dies on EPIPE, and `pipefail` turns
           # that into a false "missing" verdict for a file that is present.
           tarball_contents="$(tar -tzf "$tarball")"
           for required in \
+            package/bin/deckprobe.js \
+            package/bin/platforms.js \
             package/dist/index.js \
             package/dist/index.node.js \
             package/wasm/deckprobe_wasm.js \
@@ -462,7 +478,7 @@ jobs:
           RELEASE_TAG: ${{ needs.plan.outputs.tag }}
         run: |
           version="${RELEASE_TAG#v}"
-          package="@deckflow/deckprobe@${version}"
+          package="deckprobe@${version}"
 
           # npm publishes are not immediately readable. Retry, then fail loudly.
           for attempt in $(seq 1 15); do
@@ -484,6 +500,7 @@ jobs:
             const packed = require("./packed.json")[0];
             const files = new Set(packed.files.map((file) => file.path));
             const required = [
+              "bin/deckprobe.js",
               "dist/index.js",
               "dist/index.node.js",
               "dist/worker.js",
@@ -508,7 +525,7 @@ jobs:
           cat > check.mjs <<'CHECK'
           import assert from "node:assert/strict";
           import { writeFileSync } from "node:fs";
-          import { formats, probeFile, version } from "@deckflow/deckprobe";
+          import { formats, probeFile, version } from "deckprobe";
 
           const expected = process.argv[2];
           assert.equal(await version(), expected, "runtime version disagrees with the published version");
@@ -527,7 +544,15 @@ jobs:
           node check.mjs "$version"
 
           # The CLI resolves through its optional platform package.
-          npx --no-install deckprobe --version
+          reported="$(npx --no-install deckprobe --version)"
+          if [[ "$reported" != "deckprobe ${version}" ]]; then
+            echo "deckprobe --version printed '$reported', expected 'deckprobe ${version}'" >&2
+            exit 1
+          fi
+          if [[ "$(readlink -f node_modules/.bin/deckprobe)" != "$(pwd -P)/node_modules/deckprobe/bin/deckprobe.js" ]]; then
+            echo "node_modules/.bin/deckprobe does not come from the deckprobe package" >&2
+            exit 1
+          fi
           echo "published $package verified from the public registry"
 
   announce:

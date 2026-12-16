@@ -4,3 +4,6 @@
 packages/deckprobe-js/node_modules/
 packages/deckprobe-js/dist/
 packages/deckprobe-js/wasm/
+packages/deckprobe-js/npm/
+# npm pack output (scripts/publish.sh packs inside release/packages/*).
+*.tgz

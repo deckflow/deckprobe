@@ -37,11 +37,11 @@ deckprobe --version
 ```
 
 - Prints a version → use `deckprobe` as written throughout this document.
-- Command not found, but `node` exists → **the command is `npx -y @deckflow/deckprobe`**. Prefix every
+- Command not found, but `node` exists → **the command is `npx -y deckprobe`**. Prefix every
   example below with it. First run downloads the package; later runs are cached.
 - Neither → ask the user to install one of:
   - `curl --proto '=https' --tlsv1.2 -LsSf https://github.com/deckflow/deckprobe/releases/latest/download/deckprobe-installer.sh | sh`
-  - `npm install -g @deckflow/deckprobe`
+  - `npm install -g deckprobe`
   - `cargo install --git https://github.com/deckflow/deckprobe --locked deckprobe`
 
 If you cannot get it running, say so and stop. Do **not** fall back to unzipping the package, grepping

@@ -91,6 +91,23 @@ a controlled or offline installation, download and inspect the installer and
 archive from the GitHub Release, verify the checksum and (where required) the
 build-provenance attestation, then run the installer locally.
 
+## Install from npm
+
+With Node.js 20 or newer, the [`deckprobe`](https://www.npmjs.com/package/deckprobe)
+package installs the same native binary through a per-platform optional
+dependency, for the targets listed above:
+
+```sh
+npx -y deckprobe --help        # run without installing
+npm install -g deckprobe       # or put deckprobe on PATH
+```
+
+`npm uninstall -g deckprobe` removes it. The same package is also the
+TypeScript and JavaScript SDK (`npm install deckprobe`, then
+`import { probeFile } from "deckprobe"`); see
+[its guide](../packages/deckprobe-js/README.md). It replaces
+`@deckflow/deckprobe`, whose last version is 2.7.0.
+
 ## Install from source
 
 Source installation requires Rust 1.88 or newer and Git:
@@ -141,7 +158,7 @@ rm -rf .claude/skills/deckprobe
 
 The skills CLI and the plugin install the instructions only, not the binary. The
 skill's first step checks for `deckprobe` and falls back to
-`npx -y @deckflow/deckprobe` when it is absent.
+`npx -y deckprobe` when it is absent.
 
 ## Upgrade, custom location, and uninstall
 
@@ -177,4 +194,6 @@ dist plan --tag vX.Y.Z
 Maintainers create the tag through the approved promotion tooling. It verifies
 that the tag equals the workspace version, publishes the commit first, and then
 creates the tag. That tag runs `.github/workflows/release.yml`, which builds,
-checksums, attests, and publishes all archives and both installer scripts.
+checksums, attests, and publishes all archives and both installer scripts, then
+publishes the seven `@deckflow/deckprobe-*` platform packages and then
+`deckprobe` to npm, and installs `deckprobe` from the registry to verify it.

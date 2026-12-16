@@ -1,4 +1,7 @@
-// Parity guard for the npm-installed CLI.
+// Parity guard for the npm-installed CLI (the `deckprobe` package).
+//
+// --public skips the comparisons that need the private fixture corpus, so the
+// open-source tree can still verify platform packaging and the launcher.
 //
 // The binary is the same one the native installers ship, so fidelity of the
 // probe results is guaranteed by construction. What is NOT guaranteed is the
@@ -28,6 +31,7 @@ const packageDirectory = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const repositoryRoot = resolve(packageDirectory, "../..");
 const nativeBinary = join(repositoryRoot, "target/release/deckprobe");
 const fixtures = join(repositoryRoot, "tests/fixtures/local");
+const publicOnly = process.argv.includes("--public");
 
 const expectedVersion = JSON.parse(
   readFileSync(join(packageDirectory, "package.json"), "utf8"),
@@ -40,14 +44,15 @@ assert.ok(
   `missing ${nativeBinary}. Run: cargo build --locked --release -p deckprobe`,
 );
 assert.ok(
-  existsSync(fixtures),
+  publicOnly || existsSync(fixtures),
   `missing ${fixtures}. These fixtures are private and are not published to the ` +
     `open-source tree, so this suite cannot run there. Use "npm run test:public", ` +
-    `which omits the fixture-dependent suites.`,
+    `which omits the fixture-dependent comparisons.`,
 );
 
 const workspace = mkdtempSync(join(tmpdir(), "deckprobe-cli-"));
 const modules = join(workspace, "node_modules", "@deckflow");
+const installed = join(workspace, "node_modules", "deckprobe");
 
 function installPackages() {
   mkdirSync(modules, { recursive: true });
@@ -79,9 +84,9 @@ function installPackages() {
     .findLast((line) => line.endsWith(".tgz"));
   assert.ok(tarball, "npm pack did not report a tarball");
   execFileSync("tar", ["-xzf", join(workspace, tarball), "-C", workspace]);
-  execFileSync("mv", [join(workspace, "package"), join(modules, "deckprobe")]);
+  execFileSync("mv", [join(workspace, "package"), installed]);
 
-  const launcher = join(modules, "deckprobe", "bin", "deckprobe.js");
+  const launcher = join(installed, "bin", "deckprobe.js");
   assert.ok(existsSync(launcher), "the packed tarball does not contain bin/deckprobe.js");
   chmodSync(launcher, 0o755);
   return launcher;
@@ -242,8 +247,10 @@ try {
   assert.match(help, /Commands:/, "--help did not render the subcommand section");
 
   // Discovery and probe output across every fixture format.
-  const documents = readdirSync(fixtures).filter((entry) => !entry.startsWith("."));
-  assert.ok(documents.length > 0, "no fixtures found");
+  const documents = publicOnly
+    ? []
+    : readdirSync(fixtures).filter((entry) => !entry.startsWith("."));
+  assert.ok(publicOnly || documents.length > 0, "no fixtures found");
   for (const document of documents) {
     const path = join(fixtures, document);
     for (const args of [
@@ -259,8 +266,8 @@ try {
     if (parity(launcher, `discovery parity ${args.join(" ")}`, args)) checks += 1;
   }
 
-  // The agent skill is embedded in the binary, so `npx @deckflow/deckprobe
-  // install --skills` works without the package shipping a second copy. Compare
+  // The agent skill is embedded in the binary, so `npx deckprobe install
+  // --skills` works without the package shipping a second copy. Compare
   // in --dry-run so the check cannot touch the developer's real skill
   // directories, and with an explicit --dir so the result does not depend on
   // which agents happen to be installed on the runner.
@@ -285,37 +292,48 @@ try {
   for (const args of [
     ["--not-a-flag"],
     ["/nonexistent/file.pdf"],
-    ["-t", "not_a_target", join(fixtures, "pdf-minimal.pdf")],
-    ["-s", "-c", "x", "-t", "@all", join(fixtures, "powerpoint-basic.pptx")],
     ["-n", "x.pdf"],
+    ...(publicOnly
+      ? []
+      : [
+          ["-t", "not_a_target", join(fixtures, "pdf-minimal.pdf")],
+          ["-s", "-c", "x", "-t", "@all", join(fixtures, "powerpoint-basic.pptx")],
+        ]),
   ]) {
     if (parity(launcher, `exit-code parity ${args.join(" ")}`, args)) checks += 1;
   }
-
-  // stdin passthrough: bytes on stdin, and the JSONL record stream.
-  const pdf = execFileSync("cat", [join(fixtures, "pdf-metadata.pdf")], {
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (parity(launcher, "stdin document", ["-n", "pdf-metadata.pdf", "-", "-t", "@summary"], pdf)) {
-    checks += 1;
-  }
-  const records = documents.map((name) => JSON.stringify({ path: join(fixtures, name) })).join("\n");
-  if (parity(launcher, "jsonl stream", ["--jsonl", "-t", "@summary"], `${records}\n`)) {
-    checks += 1;
-  }
-  // One report per input line, in order.
-  const jsonl = runLauncher(launcher, ["--jsonl", "-t", "@summary"], `${records}\n`)
-    .stdout.toString()
-    .trim()
-    .split("\n");
-  assert.equal(jsonl.length, documents.length, "JSONL did not emit one report per record");
-  for (const line of jsonl) {
-    assert.equal(JSON.parse(line).schema_version, 2, "JSONL emitted a non-v2 report");
+  if (publicOnly) {
+    // A minimal valid PDF on stdin, so the public run still proves stdin and
+    // stdout pass through the launcher untouched.
+    if (parity(launcher, "stdin document", ["-n", "probe.pdf", "-", "-t", "@header"], Buffer.from("%PDF-1.7\n%%EOF\n"))) {
+      checks += 1;
+    }
+  } else {
+    // stdin passthrough: bytes on stdin, and the JSONL record stream.
+    const pdf = execFileSync("cat", [join(fixtures, "pdf-metadata.pdf")], {
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (parity(launcher, "stdin document", ["-n", "pdf-metadata.pdf", "-", "-t", "@summary"], pdf)) {
+      checks += 1;
+    }
+    const records = documents.map((name) => JSON.stringify({ path: join(fixtures, name) })).join("\n");
+    if (parity(launcher, "jsonl stream", ["--jsonl", "-t", "@summary"], `${records}\n`)) {
+      checks += 1;
+    }
+    // One report per input line, in order.
+    const jsonl = runLauncher(launcher, ["--jsonl", "-t", "@summary"], `${records}\n`)
+      .stdout.toString()
+      .trim()
+      .split("\n");
+    assert.equal(jsonl.length, documents.length, "JSONL did not emit one report per record");
+    for (const line of jsonl) {
+      assert.equal(JSON.parse(line).schema_version, 2, "JSONL emitted a non-v2 report");
+    }
   }
 
   if (!failures.length) {
     console.log(
-      `CLI parity passed: ${checks} argv comparisons against ${nativeBinary} ` +
+      `CLI parity passed${publicOnly ? " (public subset)" : ""}: ${checks} argv comparisons against ${nativeBinary} ` +
         `via ${packageName(platform)}; ${packaged} platform packages built from archives`,
     );
   }

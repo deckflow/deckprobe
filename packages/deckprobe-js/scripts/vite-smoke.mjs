@@ -29,8 +29,8 @@ const consumer = join(workspace, "app");
 
 /** Probe both entry points and report what a real application would observe. */
 const mainThreadAndWorker = `
-import { probe, version } from "@deckflow/deckprobe";
-import { createDeckProbeWorker } from "@deckflow/deckprobe/worker";
+import { probe, version } from "deckprobe";
+import { createDeckProbeWorker } from "deckprobe/worker";
 import { minimalPdf } from "./fixture.js";
 
 window.deckprobeSmoke = (async () => {
@@ -53,8 +53,8 @@ window.deckprobeSmoke = (async () => {
  * dev-default below is what proves the Worker still needs optimizeDeps.
  */
 const explicitWasmUrl = `
-import { initDeckProbe, probe, version } from "@deckflow/deckprobe";
-import wasmUrl from "@deckflow/deckprobe/wasm?url";
+import { initDeckProbe, probe, version } from "deckprobe";
+import wasmUrl from "deckprobe/wasm?url";
 import { minimalPdf } from "./fixture.js";
 
 window.deckprobeSmoke = (async () => {
@@ -98,7 +98,7 @@ const scenarios = [
   {
     name: "dev + optimizeDeps.exclude",
     entry: mainThreadAndWorker,
-    config: `optimizeDeps: { exclude: ["@deckflow/deckprobe"] }`,
+    config: `optimizeDeps: { exclude: ["deckprobe"] }`,
     mode: "dev",
     expectsWorker: true,
   },
@@ -154,7 +154,7 @@ function writeProject({ entry, config }) {
     JSON.stringify({ name: "deckprobe-vite-consumer", private: true, type: "module" }),
   );
   // A plain object rather than defineConfig(): the throwaway consumer has only
-  // @deckflow/deckprobe installed, so the config must not import "vite".
+  // deckprobe installed, so the config must not import "vite".
   writeFileSync(join(consumer, "vite.config.js"), `export default { ${config} };\n`);
   writeFileSync(
     join(consumer, "index.html"),
@@ -162,7 +162,7 @@ function writeProject({ entry, config }) {
   );
   writeFileSync(join(consumer, "main.js"), entry);
   writeFileSync(join(consumer, "fixture.js"), fixture);
-  cpSync(installed, join(consumer, "node_modules/@deckflow/deckprobe"), {
+  cpSync(installed, join(consumer, "node_modules/deckprobe"), {
     recursive: true,
   });
 }

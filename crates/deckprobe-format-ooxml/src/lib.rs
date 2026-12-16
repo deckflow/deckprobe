@@ -1018,6 +1018,62 @@ pub fn start_elements_with_attributes(xml: &str, wanted: &str) -> Vec<BTreeMap<S
     items
 }
 
+/// Attributes of every element whose full chain of local names from the
+/// document root equals `path` (lowercase, prefixes ignored).
+///
+/// Use this instead of [`start_elements_with_attributes`] when the same local
+/// name is also reused deeper in the tree with a different meaning. PowerPoint
+/// 2010 section lists, for example, repeat `sldIdLst/sldId` inside
+/// `p:extLst`, and counting those would report every sectioned slide twice.
+pub fn elements_at_path_with_attributes(xml: &str, path: &[&str]) -> Vec<BTreeMap<String, String>> {
+    let mut reader = Reader::from_str(xml);
+    let mut stack: Vec<String> = Vec::new();
+    let mut items = Vec::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(event)) => {
+                let name = local_name(event.name().as_ref());
+                stack.push(name);
+                if stack.iter().map(String::as_str).eq(path.iter().copied()) {
+                    items.push(collect_attributes(&reader, &event));
+                }
+            }
+            Ok(Event::Empty(event)) => {
+                let name = local_name(event.name().as_ref());
+                if stack.len() + 1 == path.len()
+                    && stack
+                        .iter()
+                        .map(String::as_str)
+                        .eq(path[..stack.len()].iter().copied())
+                    && name == path[stack.len()]
+                {
+                    items.push(collect_attributes(&reader, &event));
+                }
+            }
+            Ok(Event::End(_)) => {
+                stack.pop();
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    items
+}
+
+fn collect_attributes(
+    reader: &Reader<&[u8]>,
+    event: &quick_xml::events::BytesStart<'_>,
+) -> BTreeMap<String, String> {
+    let mut attributes = BTreeMap::new();
+    for attribute in event.attributes().flatten() {
+        let key = local_name(attribute.key.as_ref());
+        if let Ok(value) = attribute.decode_and_unescape_value(reader.decoder()) {
+            attributes.insert(key, value.into_owned());
+        }
+    }
+    attributes
+}
+
 pub fn first_element_attributes(xml: &str, wanted: &str) -> Option<BTreeMap<String, String>> {
     start_elements_with_attributes(xml, wanted)
         .into_iter()
@@ -1067,6 +1123,23 @@ mod tests {
         assert!(facts.has_external);
         assert!(facts.has_embedded);
         assert!(facts.has_signature);
+    }
+
+    #[test]
+    fn path_scan_ignores_section_references_to_existing_slides() {
+        let xml = r#"<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+            xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">
+            <p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"></p:sldId></p:sldIdLst>
+            <p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}">
+              <p14:sectionLst><p14:section name="One" id="{00000000-0000-0000-0000-000000000001}">
+                <p14:sldIdLst><p14:sldId id="256"/><p14:sldId id="257"/></p14:sldIdLst>
+              </p14:section></p14:sectionLst>
+            </p:ext></p:extLst>
+            </p:presentation>"#;
+        let slides = elements_at_path_with_attributes(xml, &["presentation", "sldidlst", "sldid"]);
+        assert_eq!(slides.len(), 2);
+        assert_eq!(start_elements_with_attributes(xml, "sldid").len(), 4);
     }
 
     #[test]

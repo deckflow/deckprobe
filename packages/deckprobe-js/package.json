@@ -1,9 +1,13 @@
 {
-  "name": "@deckflow/deckprobe",
-  "version": "2.7.0",
-  "description": "CLI and browser SDK for probing PDF, Microsoft Office, and Apple iWork documents with DeckProbe",
+  "name": "deckprobe",
+  "version": "2.8.0",
+  "description": "DeckProbe for JavaScript: the deckprobe command line tool and an SDK for Node and the browser that probe PDF, Microsoft Office, and Apple iWork documents locally",
   "type": "module",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/deckflow/deckprobe/tree/main/packages/deckprobe-js#readme",
+  "bugs": {
+    "url": "https://github.com/deckflow/deckprobe/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/deckflow/deckprobe.git",
@@ -52,36 +56,38 @@
     "check:wasm": "node ./scripts/check-wasm.mjs",
     "check:pack": "node ./scripts/check-pack.mjs",
     "test": "npm run check && npm run check:version && npm run check:wasm && npm run check:pack && npm run test:iwork && npm run test:browser && npm run test:vite && npm run test:node && npm run test:cli && npm run test:bounded",
-    "test:public": "npm run check && npm run check:version && npm run check:wasm && npm run check:pack && npm run test:iwork && npm run test:browser && npm run test:vite",
+    "test:public": "npm run check && npm run check:version && npm run check:wasm && npm run check:pack && npm run test:iwork && npm run test:browser && npm run test:vite && npm run test:cli:public",
     "test:iwork": "node ./scripts/iwork-smoke.mjs",
     "test:browser": "node ./scripts/browser-smoke.mjs",
     "test:vite": "node ./scripts/vite-smoke.mjs",
     "test:node": "node ./scripts/node-smoke.mjs",
-    "test:cli": "node ./scripts/cli-smoke.mjs",
-    "build:platforms": "node ./scripts/build-platform-packages.mjs",
     "prepublishOnly": "npm run build && npm test",
-    "test:bounded": "node ./scripts/bounded-smoke.mjs"
+    "test:bounded": "node ./scripts/bounded-smoke.mjs",
+    "test:cli": "node ./scripts/cli-smoke.mjs",
+    "test:cli:public": "node ./scripts/cli-smoke.mjs --public",
+    "build:platforms": "node ./scripts/build-platform-packages.mjs"
   },
   "optionalDependencies": {
-    "@deckflow/deckprobe-darwin-arm64": "2.7.0",
-    "@deckflow/deckprobe-darwin-x64": "2.7.0",
-    "@deckflow/deckprobe-linux-arm64-gnu": "2.7.0",
-    "@deckflow/deckprobe-linux-arm64-musl": "2.7.0",
-    "@deckflow/deckprobe-linux-x64-gnu": "2.7.0",
-    "@deckflow/deckprobe-linux-x64-musl": "2.7.0",
-    "@deckflow/deckprobe-win32-x64-msvc": "2.7.0"
+    "@deckflow/deckprobe-darwin-arm64": "2.8.0",
+    "@deckflow/deckprobe-darwin-x64": "2.8.0",
+    "@deckflow/deckprobe-linux-arm64-gnu": "2.8.0",
+    "@deckflow/deckprobe-linux-arm64-musl": "2.8.0",
+    "@deckflow/deckprobe-linux-x64-gnu": "2.8.0",
+    "@deckflow/deckprobe-linux-x64-musl": "2.8.0",
+    "@deckflow/deckprobe-win32-x64-msvc": "2.8.0"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
     "ajv": "8.20.0",
     "playwright": "1.62.1",
     "typescript": "7.0.2",
-    "vite": "7.3.6",
+    "vite": "7.3.8",
     "wasm-pack": "0.15.0"
   },
   "publishConfig": {
     "access": "public",
-    "provenance": true
+    "provenance": true,
+    "registry": "https://registry.npmjs.org/"
   },
   "engines": {
     "node": ">=20"

@@ -12,7 +12,8 @@ Before opening a pull request, run:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-(cd packages/deckprobe-js && npm ci && npm run build && npx playwright install chromium && npm test)
+cargo build --locked --release -p deckprobe   # the npm launcher tests wrap this binary
+(cd packages/deckprobe-js && npm ci && npm run build && npx playwright install chromium && npm run test:public)
 ```
 
 Treat every input document as untrusted: parsing code must stay within the

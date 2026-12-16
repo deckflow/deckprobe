@@ -4,6 +4,24 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-16
+
+### Changed
+
+- The npm package is now [`deckprobe`](https://www.npmjs.com/package/deckprobe),
+  the short name, replacing `@deckflow/deckprobe`. It still ships both the
+  `deckprobe` command and the Node and browser SDK; the command, exports,
+  subpaths (`/worker`, `/wasm`), types, and report schema are unchanged. The
+  native binaries keep their `@deckflow/deckprobe-<platform>` package names.
+- `@deckflow/deckprobe` is no longer published; 2.7.0 remains installable for
+  existing lockfiles. Install `deckprobe` and import from `"deckprobe"`.
+
+### Fixed
+
+- `powerpoint.slide_count` from `ppt/presentation.xml` no longer counts the slide
+  references in PowerPoint 2010 section lists, which doubled the count of every
+  sectioned deck ([#15](https://github.com/deckflow/deckprobe/issues/15)).
+
 ## [2.7.0] - 2026-09-22
 
 ### Added

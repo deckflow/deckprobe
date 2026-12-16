@@ -29,7 +29,7 @@ jobs:
         run: cargo test --workspace
 
   js-package:
-    name: npm package (CLI and browser SDK)
+    name: npm package (deckprobe CLI and SDK)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -53,16 +53,18 @@ jobs:
       - name: Install Chromium
         working-directory: packages/deckprobe-js
         run: npx playwright install --with-deps chromium
-      # test:public omits test:node and test:cli, which read tests/fixtures/local.
-      # That tree is private and promote-release.sh removes it from this
-      # repository, so `npm test` can never pass here. Both suites still run
-      # against the development tree, where the fixtures exist.
+      # test:public omits test:node, test:bounded and the fixture comparisons
+      # in test:cli, which read tests/fixtures/local. That tree is private and
+      # promote-release.sh removes it from this repository, so `npm test` can
+      # never pass here. Those suites still run against the development tree,
+      # where the fixtures exist.
       - name: Run contract, bundler, and CLI parity tests
         working-directory: packages/deckprobe-js
         run: npm run test:public
-      - name: Audit JavaScript dependencies
+      # Only what deckprobe installs for consumers; dev tooling is not shipped.
+      - name: Audit published dependencies
         working-directory: packages/deckprobe-js
-        run: npm audit --audit-level=high
+        run: npm audit --omit=dev --audit-level=high
       - name: Verify package contents
         working-directory: packages/deckprobe-js
         run: npm pack --dry-run --json

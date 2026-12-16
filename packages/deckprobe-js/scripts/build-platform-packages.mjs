@@ -133,8 +133,8 @@ function writePackage(platform, binarySource) {
     `# ${packageName(platform)}\n\n` +
       `Prebuilt \`deckprobe\` binary for ${platform.os} ${platform.cpu}` +
       `${platform.libc ? ` (${platform.libc})` : ""}, target \`${platform.target}\`.\n\n` +
-      "This package is an implementation detail of [`@deckflow/deckprobe`]" +
-      "(https://www.npmjs.com/package/@deckflow/deckprobe), which installs it\n" +
+      "This package is an implementation detail of [`deckprobe`]" +
+      "(https://www.npmjs.com/package/deckprobe), which installs it\n" +
       "automatically for the current platform. Install that package instead.\n",
   );
   return directory;

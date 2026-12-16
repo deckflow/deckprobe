@@ -10,7 +10,7 @@ Ask for the facts you need. Get structured JSON with confidence, evidence, and m
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2f80ed.svg)](LICENSE)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange.svg)](https://www.rust-lang.org/)
 
-[Install](docs/INSTALLATION.md) · [Quickstart](#quickstart) · [Runtime role](#where-deckprobe-fits) · [Agent skill](#use-from-a-coding-agent) · [MCP server](#mcp-server) · [npm package](#javascript-package) · [Execution modes](#execution-modes) · [Examples](#common-recipes) · [Formats](#supported-formats) · [CLI reference](docs/CLI-REFERENCE.md)
+[Install](docs/INSTALLATION.md) · [Quickstart](#quickstart) · [Runtime role](#where-deckprobe-fits) · [Agent skill](#use-from-a-coding-agent) · [MCP server](#mcp-server) · [npm package](#npm-package) · [Execution modes](#execution-modes) · [Examples](#common-recipes) · [Formats](#supported-formats) · [CLI reference](docs/CLI-REFERENCE.md)
 
 </div>
 
@@ -227,7 +227,7 @@ Claude Code users can instead take it as a plugin:
 
 All three deliver the same bytes from [`skills/deckprobe/`](skills/deckprobe/).
 Note that `npx skills add` and the plugin install the instructions only — the
-skill's first step checks for the CLI and falls back to `npx -y @deckflow/deckprobe`
+skill's first step checks for the CLI and falls back to `npx -y deckprobe`
 when it is missing. See
 [Installing agent assets](docs/CLI-REFERENCE.md#installing-agent-assets) for the
 agent/directory table and the overwrite policy.
@@ -257,25 +257,27 @@ The skill and the MCP server teach the same vocabulary. Use the skill when the
 agent has a shell and you want the CLI's complete surface; use the MCP server
 when it does not.
 
-## JavaScript package
+## npm package
 
-The independently published `@deckflow/deckprobe` package ships the `deckprobe`
-command for Node and runs the same target-driven Rust engine in WebAssembly for
-browsers and Node APIs.
+The [`deckprobe`](https://www.npmjs.com/package/deckprobe) package (source in
+[`packages/deckprobe-js`](packages/deckprobe-js/)) ships both the `deckprobe`
+command for Node and the SDK that runs the same target-driven Rust engine in
+WebAssembly for browsers and Node APIs.
 
 ### Install from npm
 
 ```sh
-npm install @deckflow/deckprobe
+npx -y deckprobe --help                      # run the command without installing
+npm install -g deckprobe                     # or put it on PATH
+npm install deckprobe                        # or add the SDK (and command) to a project
 ```
 
-That installs the `deckprobe` command as well. It is the same native binary the
-standalone installers ship, delivered through a per-platform optional
-dependency, so every flag, help page, report, and exit code is identical:
+The command is the same native binary the standalone installers ship,
+delivered through a per-platform optional dependency, so every flag, help page,
+report, and exit code is identical:
 
 ```sh
-npx @deckflow/deckprobe --help
-npx @deckflow/deckprobe -t slide_count deck.pptx
+deckprobe -t slide_count deck.pptx
 ```
 
 Under Node the package also exposes `probeFile()`, which reads a file and
@@ -284,10 +286,25 @@ file in memory, while the CLI reads only the paths a probe needs — prefer the
 command, or `--jsonl` for batches, on large inputs.
 
 ```ts
-import { probeFile } from "@deckflow/deckprobe";
+import { probeFile } from "deckprobe";
 
 const report = await probeFile("deck.pptx", { targets: ["@summary"] });
 ```
+
+### Migrating from `@deckflow/deckprobe`
+
+The package was published as `@deckflow/deckprobe` until 2.7.0, which stays
+installable for existing lockfiles. New versions ship only as `deckprobe`.
+
+| Before | After |
+|---|---|
+| `npx @deckflow/deckprobe …`, `npm install -g @deckflow/deckprobe` | `npx -y deckprobe …`, `npm install -g deckprobe` |
+| `import … from "@deckflow/deckprobe"` | `import … from "deckprobe"` |
+| `@deckflow/deckprobe/worker`, `@deckflow/deckprobe/wasm` | `deckprobe/worker`, `deckprobe/wasm` |
+
+The command, the API, the report schema, and the subpath exports are
+unchanged. Uninstall a global `@deckflow/deckprobe` first so only one
+`deckprobe` is on `PATH`.
 
 ### Browser SDK
 
@@ -296,15 +313,15 @@ inputs; document bytes do not leave the browser.
 
 | Need | Import | Use it when |
 |---|---|---|
-| Main-thread probe and discovery | `@deckflow/deckprobe` | A small, interaction-adjacent probe can use the UI thread. |
-| Off-main-thread probe | `@deckflow/deckprobe/worker` | A user-provided or deep probe must not block rendering. |
-| TypeScript types | `@deckflow/deckprobe` | Type `ProbeResult`, `ProbeCallOptions`, or the discovery responses. |
+| Main-thread probe and discovery | `deckprobe` | A small, interaction-adjacent probe can use the UI thread. |
+| Off-main-thread probe | `deckprobe/worker` | A user-provided or deep probe must not block rendering. |
+| TypeScript types | `deckprobe` | Type `ProbeResult`, `ProbeCallOptions`, or the discovery responses. |
 
 `probe()` initializes WASM lazily. Call `initDeckProbe()` during application
 startup or idle time when the first user interaction should use the warm path.
 
 ```ts
-import { initDeckProbe, probe } from "@deckflow/deckprobe";
+import { initDeckProbe, probe } from "deckprobe";
 
 await initDeckProbe();
 
@@ -336,7 +353,7 @@ where parsing must not block the UI thread. Reuse one worker for a batch and
 terminate it when the owning screen or job ends:
 
 ```ts
-import { createDeckProbeWorker } from "@deckflow/deckprobe/worker";
+import { createDeckProbeWorker } from "deckprobe/worker";
 
 const worker = createDeckProbeWorker();
 try {
@@ -368,12 +385,12 @@ pre-bundling:
 ```ts
 // vite.config.ts
 export default defineConfig({
-  optimizeDeps: { exclude: ["@deckflow/deckprobe"] },
+  optimizeDeps: { exclude: ["deckprobe"] },
 });
 ```
 
 Main-thread-only applications can instead pass the binary URL to
-`initDeckProbe()` via the `@deckflow/deckprobe/wasm` export. See the package
+`initDeckProbe()` via the `deckprobe/wasm` export. See the package
 guide's [bundler notes](packages/deckprobe-js/README.md#bundlers) for both
 fixes, the per-version error messages, and the CDN, sub-path, and CSP cases.
 
@@ -569,7 +586,8 @@ follow external links, or send documents to a remote service.
 cargo build -p deckprobe
 cargo test --workspace
 cargo check -p deckprobe-wasm --target wasm32-unknown-unknown
-(cd packages/deckprobe-js && npm ci && npm run build && npx playwright install chromium && npm test)
+cargo build --locked --release -p deckprobe   # the npm launcher tests wrap this binary
+(cd packages/deckprobe-js && npm ci && npm run build && npx playwright install chromium && npm run test:public)
 ```
 
 Every release is validated by the maintainers' quality gate—format and lint

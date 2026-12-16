@@ -42,6 +42,10 @@ for (const path of files.keys()) {
   assert.ok(!path.startsWith("src/"), `packed tarball contains TypeScript source ${path}`);
 }
 
+// One package, one command.
+const manifest = JSON.parse(readFileSync(resolve(packageDirectory, "package.json"), "utf8"));
+assert.deepEqual(manifest.bin, { deckprobe: "./bin/deckprobe.js" }, "deckprobe must expose exactly one command");
+
 // Keep the standalone package's notices identical to the repository originals.
 for (const path of ["LICENSE", "NOTICE"]) {
   assert.equal(
