@@ -241,12 +241,12 @@ serves this engine over [MCP](https://modelcontextprotocol.io) as four typed
 tools: `probe`, `probe_batch`, `list_formats`, and `list_targets`.
 
 ```sh
-claude mcp add deckprobe -- npx -y @deckflow/deckprobe-mcp
+claude mcp add deckprobe -- npx -y @deckprobe/mcp
 ```
 
 ```jsonc
 // Claude Desktop, Cursor, VS Code, Zed — any client reading mcpServers
-{ "deckprobe": { "command": "npx", "args": ["-y", "@deckflow/deckprobe-mcp"] } }
+{ "deckprobe": { "command": "npx", "args": ["-y", "@deckprobe/mcp"] } }
 ```
 
 It spawns the same native binary this repository ships, returns schema-v2
