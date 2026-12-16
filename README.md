@@ -5,7 +5,7 @@
 **Let an agent ask what's inside a PDF, Office, or iWork file — without opening it.**
 
 [![CI](https://github.com/deckflow/deckprobe-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/deckflow/deckprobe-mcp-server/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/@deckflow/deckprobe-mcp.svg)](https://www.npmjs.com/package/@deckflow/deckprobe-mcp)
+[![npm](https://img.shields.io/npm/v/@deckprobe/mcp.svg)](https://www.npmjs.com/package/@deckprobe/mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2f80ed.svg)](LICENSE)
 
 [Install](#install) · [Tools](#tools) · [Configuration](#configuration) · [Security](#security) · [How it works](#how-it-works) · [DeckProbe](https://github.com/deckflow/deckprobe)
@@ -40,7 +40,7 @@ together.
 **Claude Code**
 
 ```sh
-claude mcp add deckprobe -- npx -y @deckflow/deckprobe-mcp
+claude mcp add deckprobe -- npx -y @deckprobe/mcp
 ```
 
 **Claude Desktop, Cursor, VS Code, Zed, and anything else reading `mcpServers`**
@@ -50,13 +50,13 @@ claude mcp add deckprobe -- npx -y @deckflow/deckprobe-mcp
   "mcpServers": {
     "deckprobe": {
       "command": "npx",
-      "args": ["-y", "@deckflow/deckprobe-mcp"]
+      "args": ["-y", "@deckprobe/mcp"]
     }
   }
 }
 ```
 
-For a pinned install, `npm install -g @deckflow/deckprobe-mcp` and use
+For a pinned install, `npm install -g @deckprobe/mcp` and use
 `deckprobe-mcp` as the command.
 
 Requires Node.js 20 or newer. The engine binary arrives as a per-platform
@@ -166,7 +166,7 @@ All are optional.
 {
   "deckprobe": {
     "command": "npx",
-    "args": ["-y", "@deckflow/deckprobe-mcp"],
+    "args": ["-y", "@deckprobe/mcp"],
     "env": { "DECKPROBE_MCP_ROOTS": "/Users/me/Documents:/Users/me/Downloads" }
   }
 }

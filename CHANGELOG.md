@@ -13,6 +13,10 @@ range this release was built against is recorded under each entry.
 
 ### Changed
 
+- The package is now published as `@deckprobe/mcp`, replacing
+  `@deckflow/deckprobe-mcp`. Run it with `npx -y @deckprobe/mcp`; the command
+  (`deckprobe-mcp`), the tools and the MCP Registry name
+  (`io.github.deckflow/deckprobe`) are unchanged.
 - The engine dependency moves from `@deckflow/deckprobe` ^2.4.0 to `deckprobe`
   2.8.0, the engine's new npm name, pinned exactly. `@deckflow/deckprobe` is no
   longer published after 2.7.0. Tools, arguments, and results are unchanged.

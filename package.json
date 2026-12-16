@@ -1,5 +1,5 @@
 {
-  "name": "@deckflow/deckprobe-mcp",
+  "name": "@deckprobe/mcp",
   "version": "0.1.2",
   "description": "MCP server for DeckProbe: inspect PDF, Microsoft Office, and Apple iWork documents without rendering them",
   "mcpName": "io.github.deckflow/deckprobe",
