@@ -14,7 +14,8 @@ jobs:
     environment: release
     permissions:
       contents: read
-      # Required for npm provenance, which records how the artifact was built.
+      # npm trusted publishing (OIDC) authenticates the publish and signs its
+      # provenance, which records how the artifact was built. No token.
       id-token: write
 
     steps:
@@ -22,7 +23,8 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          # Trusted publishing needs npm 11.5.1 or later, which Node 24 ships.
+          node-version: "24"
           registry-url: https://registry.npmjs.org
           cache: npm
 
@@ -63,21 +65,11 @@ jobs:
             echo "$name@$version is not on npm yet."
           fi
 
+      # The package's trusted publisher on npmjs.com names this repository,
+      # release.yml and the release environment.
       - name: Publish
         if: steps.published.outputs.already == 'false'
-        shell: bash
-        run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::NPM_TOKEN is not configured, so this release cannot be published."
-            echo "Repository secrets are not shared between repositories, so a token set on"
-            echo "another deckflow repo does not apply here. Create an Automation token at"
-            echo "npmjs.com and add it with:"
-            echo "  gh secret set NPM_TOKEN -R ${{ github.repository }}"
-            exit 1
-          fi
-          npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
 
   registry:
     name: Publish to the MCP Registry
