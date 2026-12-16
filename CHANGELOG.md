@@ -4,6 +4,46 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-16
+
+### Added
+
+- `powerpoint.slide_objects`, an explicit-only target that lists the drawing
+  objects of chosen slides (`-O slides=N`, `N-M` or `all`): stable keys, group
+  tree, paint order, kind, placeholder, transform in EMU with rotation and flips
+  (inherited from the layout or master when a placeholder has none), group child
+  coordinate spaces, and the relationship references each object uses, with
+  missing and external ones flagged. Only the presentation part and the selected
+  slides are read; media stays compressed. An optional capped text preview is
+  available with `-O text_preview_chars`. Presets never include it
+  ([#16](https://github.com/deckflow/deckprobe/issues/16),
+  [#17](https://github.com/deckflow/deckprobe/issues/17)).
+- `powerpoint.slide_motion`, an explicit-only target that reports what the
+  selected slides store about motion: the transition (effect, speed, duration,
+  advance settings, with omitted values kept distinct from explicit `false` or
+  `0`), every timing node in XML order with its preset, sequence context and
+  stored delays and durations, animation targets and trigger sources as
+  separate references keyed like `powerpoint.slide_objects`, paragraph and
+  other sub-targets, dangling references, and the build list. A `static` flag
+  marks a fully read slide without motion
+  ([#18](https://github.com/deckflow/deckprobe/issues/18)).
+- `word.drawing_objects` and `excel.drawing_objects`, explicit-only targets
+  that list where DrawingML pictures, shapes, charts and groups are placed:
+  Word drawings in the body by default and in headers and footers with
+  `-O stories=...`, inline or floating with their declared position; Excel
+  anchors on the sheets chosen with `-O sheet=...`, with cell markers, offsets
+  and extents as stored. Placements are keyed by part and ordinal, shared
+  assets appear as the same referenced part, and legacy VML is reported as a
+  coverage limitation. Excel reads only the chosen sheets' relationships and
+  drawing parts, never cell XML
+  ([#19](https://github.com/deckflow/deckprobe/issues/19)).
+- `INCOMPLETE_INVENTORY` diagnostic when a limit or the budget cuts an inventory
+  short; the value says which slides and why.
+- Drivers can declare explicit-only targets that presets skip.
+- SDK types `SlideObjectsValue`, `SlideMotionValue`, `WordDrawingObjectsValue`
+  and `ExcelDrawingObjectsValue`, and their value schemas under `$defs` in
+  `deckprobe schema`.
+
 ## [2.8.0] - 2026-12-16
 
 ### Changed

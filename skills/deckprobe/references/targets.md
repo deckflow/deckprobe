@@ -94,6 +94,10 @@ evidence of corruption. DeckProbe never guesses `page_count`; exact pagination n
 layout engine. At `deep`, `word_count` and `character_count` can fall back to medium-confidence
 estimates from visible `word/document.xml` text when their per-target confidence allows `medium`.
 
+Explicit-only (never in a preset): `drawing_objects` lists each picture, shape or chart placement
+in the body (headers and footers with `-O stories=all`), inline or floating, with its declared
+position. No page numbers are inferred.
+
 ### Excel (xlsx, xlsm, xltx, xltm, xlsb)
 
 `sheet_count`, `sheet_names`, `hidden_sheet_count`, `defined_name_count`, `table_count`,
@@ -104,12 +108,21 @@ estimates from visible `word/document.xml` text when their per-target confidence
 
 Format option: `excel.workbook_path` (default `auto`).
 
+Explicit-only (never in a preset): `drawing_objects` lists where pictures, shapes and charts are
+anchored on chosen sheets — `-O sheet=N`, `-O sheet=NAME` or `-O sheet=all` is required. It reads
+the sheets' drawing parts only, never cell XML.
+
 ### PowerPoint (pptx, pptm, ppsx, ppsm, potx, potm)
 
 All `metadata`: `slide_count`, `hidden_slide_count`, `master_count`, `layout_count`,
 `notes_slide_count` (alias `notes_count`), `slide_size`, `aspect_ratio`, `orientation`,
 `presentation_kind`, `chart_part_count`, `unique_image_asset_count`, `unique_media_asset_count`,
 `comment_part_count`.
+
+Explicit-only (never in a preset), both needing `-O slides=N`, `N-M` or `all`:
+`slide_objects` — each slide's drawing objects with stable keys, group tree, paint order, transform
+in EMU and the parts they reference; `slide_motion` — transition, animation timing, targets and
+triggers keyed like `slide_objects`. Check `complete` before trusting a short list.
 
 ## iWork — shared by key / numbers / pages
 

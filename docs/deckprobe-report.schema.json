@@ -427,6 +427,2280 @@
         }
       },
       "additionalProperties": false
+    },
+    "powerpointSlideObjects": {
+      "description": "Value of the explicit-only target powerpoint.slide_objects (see docs/CLI-REFERENCE.md, PowerPoint slide objects). It is not referenced by the report envelope, whose result values are untyped.",
+      "type": "object",
+      "required": [
+        "scope",
+        "units",
+        "slide_size",
+        "slide_count",
+        "selection",
+        "limits",
+        "slides",
+        "complete",
+        "issues"
+      ],
+      "properties": {
+        "scope": {
+          "const": "slide-local"
+        },
+        "units": {
+          "type": "object",
+          "required": [
+            "position",
+            "rotation"
+          ],
+          "properties": {
+            "position": {
+              "const": "emu"
+            },
+            "rotation": {
+              "const": "degrees_clockwise"
+            }
+          },
+          "additionalProperties": false
+        },
+        "slide_size": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "width",
+                "height"
+              ],
+              "properties": {
+                "width": {
+                  "type": "integer"
+                },
+                "height": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "slide_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "selection": {
+          "type": "object",
+          "required": [
+            "requested",
+            "indexes",
+            "unavailable"
+          ],
+          "properties": {
+            "requested": {
+              "type": "string"
+            },
+            "indexes": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "unavailable": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": "integer"
+                    },
+                    "to": {
+                      "type": "integer"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "required": [
+            "max_objects",
+            "max_depth",
+            "text_preview_chars",
+            "max_output_bytes"
+          ],
+          "properties": {
+            "max_objects": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_depth": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "text_preview_chars": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_output_bytes": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/powerpointSlideObjectsSlide"
+          }
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "budget_exceeded",
+                  "not_scanned",
+                  "missing_relationship",
+                  "missing_slide_part",
+                  "unreadable_part",
+                  "malformed_xml",
+                  "node_limit",
+                  "object_limit",
+                  "depth_limit",
+                  "issue_limit",
+                  "missing_part",
+                  "output_limit"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "slide_index": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "part": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "powerpointSlideObjectsSlide": {
+      "type": "object",
+      "required": [
+        "index",
+        "slide_id",
+        "part",
+        "hidden",
+        "layout_part",
+        "object_count",
+        "objects",
+        "complete"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "slide_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "part": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hidden": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "layout_part": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "object_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "objects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/powerpointSlideObject"
+          }
+        },
+        "complete": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "powerpointSlideObject": {
+      "type": "object",
+      "required": [
+        "key",
+        "shape_id",
+        "name",
+        "kind",
+        "parent_key",
+        "z_order",
+        "depth",
+        "hidden",
+        "placeholder",
+        "has_text",
+        "geometry",
+        "refs"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "shape_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "shape",
+            "picture",
+            "media",
+            "group",
+            "connector",
+            "table",
+            "chart",
+            "diagram",
+            "ole_object",
+            "content_part",
+            "unknown"
+          ]
+        },
+        "parent_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "z_order": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "index"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "index": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "has_text": {
+          "type": "boolean"
+        },
+        "text_preview": {
+          "type": "string"
+        },
+        "text_truncated": {
+          "type": "boolean"
+        },
+        "geometry": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height",
+                "rotation",
+                "flip",
+                "space",
+                "source"
+              ],
+              "properties": {
+                "x": {
+                  "type": "integer"
+                },
+                "y": {
+                  "type": "integer"
+                },
+                "width": {
+                  "type": "integer"
+                },
+                "height": {
+                  "type": "integer"
+                },
+                "rotation": {
+                  "type": "number"
+                },
+                "flip": {
+                  "type": "object",
+                  "required": [
+                    "horizontal",
+                    "vertical"
+                  ],
+                  "properties": {
+                    "horizontal": {
+                      "type": "boolean"
+                    },
+                    "vertical": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "space": {
+                  "enum": [
+                    "slide",
+                    "group"
+                  ]
+                },
+                "source": {
+                  "enum": [
+                    "slide",
+                    "layout",
+                    "master"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "geometry_unresolved": {
+          "type": "string"
+        },
+        "child_space": {
+          "type": "object",
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            },
+            "width": {
+              "type": "integer"
+            },
+            "height": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "graphic_uri": {
+          "type": "string"
+        },
+        "element": {
+          "type": "string"
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/officeReference"
+          }
+        },
+        "duplicate_id": {
+          "const": true
+        },
+        "missing_id": {
+          "const": true
+        },
+        "refs_truncated": {
+          "const": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "powerpointSlideMotion": {
+      "description": "Value of the explicit-only target powerpoint.slide_motion (see docs/CLI-REFERENCE.md, PowerPoint slide motion).",
+      "type": "object",
+      "required": [
+        "scope",
+        "slide_count",
+        "selection",
+        "limits",
+        "slides",
+        "complete",
+        "issues"
+      ],
+      "properties": {
+        "scope": {
+          "const": "slide-local"
+        },
+        "slide_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "selection": {
+          "type": "object",
+          "required": [
+            "requested",
+            "indexes",
+            "unavailable"
+          ],
+          "properties": {
+            "requested": {
+              "type": "string"
+            },
+            "indexes": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "unavailable": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "from",
+                    "to"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": "integer"
+                    },
+                    "to": {
+                      "type": "integer"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "required": [
+            "max_time_nodes",
+            "max_depth",
+            "max_output_bytes"
+          ],
+          "properties": {
+            "max_time_nodes": {
+              "type": "integer"
+            },
+            "max_depth": {
+              "type": "integer"
+            },
+            "max_output_bytes": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/powerpointSlideMotionSlide"
+          }
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "budget_exceeded",
+                  "not_scanned",
+                  "missing_relationship",
+                  "missing_slide_part",
+                  "unreadable_part",
+                  "malformed_xml",
+                  "node_limit",
+                  "object_limit",
+                  "depth_limit",
+                  "issue_limit"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "slide_index": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "part": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "powerpointSlideMotionSlide": {
+      "type": "object",
+      "required": [
+        "index",
+        "slide_id",
+        "part",
+        "hidden",
+        "transition",
+        "timing",
+        "builds",
+        "static",
+        "complete"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "slide_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "part": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hidden": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "transition": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "effect",
+                "effect_namespace",
+                "effect_attributes",
+                "speed",
+                "duration_ms",
+                "advance_on_click",
+                "advance_after_ms",
+                "sound"
+              ],
+              "properties": {
+                "effect": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "effect_namespace": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "effect_attributes": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "speed": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "duration_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "advance_on_click": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "advance_after_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "sound": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "timing": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "nodes",
+                "references",
+                "unhandled"
+              ],
+              "properties": {
+                "nodes": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/powerpointTimeNode"
+                  }
+                },
+                "references": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/powerpointMotionReference"
+                  }
+                },
+                "unhandled": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "builds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "shape_id",
+              "key",
+              "group_id",
+              "attributes",
+              "dangling",
+              "children"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "shape_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "group_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "attributes": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "dangling": {
+                "type": "boolean"
+              },
+              "children": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "element",
+                    "attributes"
+                  ],
+                  "properties": {
+                    "element": {
+                      "type": "string"
+                    },
+                    "attributes": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "static": {
+          "type": "boolean"
+        },
+        "complete": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "powerpointTimeNode": {
+      "type": "object",
+      "required": [
+        "order",
+        "id",
+        "kind",
+        "parent",
+        "effect",
+        "node_type",
+        "preset",
+        "group_id",
+        "duration",
+        "repeat_count",
+        "fill",
+        "start_conditions",
+        "end_conditions",
+        "previous_conditions",
+        "next_conditions",
+        "iterate",
+        "attributes"
+      ],
+      "properties": {
+        "order": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "parent": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "effect": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "node_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "preset": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "class",
+                "id",
+                "subtype"
+              ],
+              "properties": {
+                "class": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "subtype": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "group_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "duration": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repeat_count": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fill": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "start_conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "delay",
+              "event",
+              "trigger",
+              "time_node",
+              "runtime_node"
+            ],
+            "properties": {
+              "delay": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "event": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "trigger": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "target_kind",
+                      "shape_id",
+                      "key"
+                    ],
+                    "properties": {
+                      "target_kind": {
+                        "type": "string"
+                      },
+                      "shape_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "key": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "time_node": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "runtime_node": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "end_conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "delay",
+              "event",
+              "trigger",
+              "time_node",
+              "runtime_node"
+            ],
+            "properties": {
+              "delay": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "event": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "trigger": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "target_kind",
+                      "shape_id",
+                      "key"
+                    ],
+                    "properties": {
+                      "target_kind": {
+                        "type": "string"
+                      },
+                      "shape_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "key": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "time_node": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "runtime_node": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "previous_conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "delay",
+              "event",
+              "trigger",
+              "time_node",
+              "runtime_node"
+            ],
+            "properties": {
+              "delay": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "event": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "trigger": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "target_kind",
+                      "shape_id",
+                      "key"
+                    ],
+                    "properties": {
+                      "target_kind": {
+                        "type": "string"
+                      },
+                      "shape_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "key": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "time_node": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "runtime_node": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "next_conditions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "delay",
+              "event",
+              "trigger",
+              "time_node",
+              "runtime_node"
+            ],
+            "properties": {
+              "delay": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "event": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "trigger": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "target_kind",
+                      "shape_id",
+                      "key"
+                    ],
+                    "properties": {
+                      "target_kind": {
+                        "type": "string"
+                      },
+                      "shape_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "key": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "time_node": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "runtime_node": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "iterate": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "powerpointMotionReference": {
+      "type": "object",
+      "required": [
+        "role",
+        "condition",
+        "node",
+        "node_id",
+        "node_kind",
+        "effect",
+        "target_kind",
+        "shape_id",
+        "key",
+        "sub",
+        "dangling"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "target",
+            "trigger"
+          ]
+        },
+        "condition": {
+          "enum": [
+            null,
+            "start",
+            "end",
+            "previous",
+            "next"
+          ]
+        },
+        "node": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node_kind": {
+          "type": "string"
+        },
+        "effect": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "target_kind": {
+          "enum": [
+            "shape",
+            "ink",
+            "slide",
+            "sound",
+            "unknown"
+          ]
+        },
+        "shape_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sub": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "paragraphs",
+                    "characters",
+                    "text",
+                    "graphic",
+                    "sub_shape",
+                    "ole_chart",
+                    "background",
+                    "unknown"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "dangling": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "officeReference": {
+      "type": "object",
+      "required": [
+        "rel_id",
+        "attribute",
+        "role",
+        "part",
+        "target",
+        "external",
+        "missing"
+      ],
+      "properties": {
+        "rel_id": {
+          "type": "string"
+        },
+        "attribute": {
+          "type": "string"
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "part": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "external": {
+          "type": "boolean"
+        },
+        "missing": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "wordDrawingObjects": {
+      "description": "Value of the explicit-only target word.drawing_objects (see docs/CLI-REFERENCE.md, Word and Excel drawing placements).",
+      "type": "object",
+      "required": [
+        "scope",
+        "units",
+        "stories",
+        "limits",
+        "placements",
+        "complete",
+        "issues"
+      ],
+      "properties": {
+        "scope": {
+          "const": "drawing-placements"
+        },
+        "units": {
+          "type": "object",
+          "required": [
+            "extent",
+            "offset"
+          ],
+          "properties": {
+            "extent": {
+              "const": "emu"
+            },
+            "offset": {
+              "const": "emu"
+            }
+          },
+          "additionalProperties": false
+        },
+        "stories": {
+          "type": "object",
+          "required": [
+            "requested",
+            "parts"
+          ],
+          "properties": {
+            "requested": {
+              "type": "string"
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "story",
+                  "part",
+                  "placement_count",
+                  "vml_count",
+                  "complete"
+                ],
+                "properties": {
+                  "story": {
+                    "enum": [
+                      "body",
+                      "header",
+                      "footer"
+                    ]
+                  },
+                  "part": {
+                    "type": "string"
+                  },
+                  "placement_count": {
+                    "type": "integer"
+                  },
+                  "vml_count": {
+                    "type": "integer"
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "required": [
+            "max_placements",
+            "max_output_bytes"
+          ],
+          "properties": {
+            "max_placements": {
+              "type": "integer"
+            },
+            "max_output_bytes": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "placements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "story",
+              "part",
+              "ordinal",
+              "native_id",
+              "name",
+              "hidden",
+              "has_description",
+              "placement",
+              "kind",
+              "extent",
+              "floating",
+              "refs",
+              "container_key"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "ordinal": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "native_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hidden": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "picture",
+                  "shape",
+                  "group",
+                  "connector",
+                  "chart",
+                  "diagram",
+                  "table",
+                  "canvas",
+                  "content_part",
+                  "unknown"
+                ]
+              },
+              "graphic_uri": {
+                "type": "string"
+              },
+              "element": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/officeReference"
+                }
+              },
+              "refs_truncated": {
+                "const": true
+              },
+              "story": {
+                "enum": [
+                  "body",
+                  "header",
+                  "footer"
+                ]
+              },
+              "part": {
+                "type": "string"
+              },
+              "has_description": {
+                "type": "boolean"
+              },
+              "placement": {
+                "enum": [
+                  "inline",
+                  "floating",
+                  "unknown"
+                ]
+              },
+              "extent": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "width",
+                      "height"
+                    ],
+                    "properties": {
+                      "width": {
+                        "type": "integer"
+                      },
+                      "height": {
+                        "type": "integer"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "floating": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "horizontal",
+                      "vertical",
+                      "simple_position",
+                      "behind_text",
+                      "layer_order",
+                      "allow_overlap",
+                      "layout_in_cell",
+                      "locked",
+                      "wrap"
+                    ],
+                    "properties": {
+                      "horizontal": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "relative_from",
+                              "offset",
+                              "align"
+                            ],
+                            "properties": {
+                              "relative_from": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "offset": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "align": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "vertical": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "relative_from",
+                              "offset",
+                              "align"
+                            ],
+                            "properties": {
+                              "relative_from": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "offset": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "align": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "simple_position": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "x",
+                              "y"
+                            ],
+                            "properties": {
+                              "x": {
+                                "type": "integer"
+                              },
+                              "y": {
+                                "type": "integer"
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "behind_text": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "layer_order": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "allow_overlap": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "layout_in_cell": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "locked": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "wrap": {
+                        "enum": [
+                          null,
+                          "square",
+                          "tight",
+                          "through",
+                          "top_and_bottom",
+                          "none",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "container_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "budget_exceeded",
+                  "not_scanned",
+                  "missing_relationship",
+                  "missing_part",
+                  "unreadable_part",
+                  "malformed_xml",
+                  "node_limit",
+                  "placement_limit",
+                  "unsupported_representation",
+                  "issue_limit",
+                  "output_limit",
+                  "unexpected_part"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "part": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "excelDrawingObjects": {
+      "description": "Value of the explicit-only target excel.drawing_objects (see docs/CLI-REFERENCE.md, Word and Excel drawing placements).",
+      "type": "object",
+      "required": [
+        "scope",
+        "units",
+        "sheet_count",
+        "selection",
+        "limits",
+        "placements",
+        "complete",
+        "issues"
+      ],
+      "properties": {
+        "scope": {
+          "const": "drawing-placements"
+        },
+        "units": {
+          "type": "object",
+          "required": [
+            "offset",
+            "extent",
+            "cell_index"
+          ],
+          "properties": {
+            "offset": {
+              "const": "emu"
+            },
+            "extent": {
+              "const": "emu"
+            },
+            "cell_index": {
+              "const": "zero_based"
+            }
+          },
+          "additionalProperties": false
+        },
+        "sheet_count": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "selection": {
+          "type": "object",
+          "required": [
+            "requested",
+            "sheets",
+            "unavailable"
+          ],
+          "properties": {
+            "requested": {
+              "type": "string"
+            },
+            "sheets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "index",
+                  "name",
+                  "state",
+                  "part",
+                  "drawing_parts",
+                  "legacy_drawing_parts",
+                  "placement_count",
+                  "complete"
+                ],
+                "properties": {
+                  "index": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "state": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "part": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "drawing_parts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "legacy_drawing_parts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "placement_count": {
+                    "type": "integer"
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "unavailable": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "required": [
+            "max_placements",
+            "max_output_bytes"
+          ],
+          "properties": {
+            "max_placements": {
+              "type": "integer"
+            },
+            "max_output_bytes": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "placements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "sheet",
+              "drawing_part",
+              "ordinal",
+              "native_id",
+              "name",
+              "hidden",
+              "kind",
+              "anchor",
+              "refs"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "ordinal": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "native_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hidden": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "picture",
+                  "shape",
+                  "group",
+                  "connector",
+                  "chart",
+                  "diagram",
+                  "table",
+                  "canvas",
+                  "content_part",
+                  "unknown"
+                ]
+              },
+              "graphic_uri": {
+                "type": "string"
+              },
+              "element": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/officeReference"
+                }
+              },
+              "refs_truncated": {
+                "const": true
+              },
+              "sheet": {
+                "type": "object",
+                "required": [
+                  "index",
+                  "name",
+                  "part"
+                ],
+                "properties": {
+                  "index": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "part": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "drawing_part": {
+                "type": "string"
+              },
+              "anchor": {
+                "type": "object",
+                "required": [
+                  "type",
+                  "edit_as",
+                  "from",
+                  "to",
+                  "position",
+                  "extent"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "two_cell",
+                      "one_cell",
+                      "absolute"
+                    ]
+                  },
+                  "edit_as": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "from": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "column_offset",
+                          "row",
+                          "row_offset"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": [
+                              "integer",
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "column_offset": {
+                            "type": [
+                              "integer",
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "row": {
+                            "type": [
+                              "integer",
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "row_offset": {
+                            "type": [
+                              "integer",
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "to": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "column",
+                          "column_offset",
+                          "row",
+                          "row_offset"
+                        ],
+                        "properties": {
+                          "column": {
+                            "type": [
+                              "integer",
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "column_offset": {
+                            "type": [
+                              "integer",
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "row": {
+                            "type": [
+                              "integer",
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "row_offset": {
+                            "type": [
+                              "integer",
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "position": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "properties": {
+                          "x": {
+                            "type": "integer"
+                          },
+                          "y": {
+                            "type": "integer"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "extent": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "width",
+                          "height"
+                        ],
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "enum": [
+                  "budget_exceeded",
+                  "not_scanned",
+                  "missing_relationship",
+                  "missing_part",
+                  "unreadable_part",
+                  "malformed_xml",
+                  "node_limit",
+                  "placement_limit",
+                  "unsupported_representation",
+                  "issue_limit",
+                  "output_limit",
+                  "unexpected_part"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "part": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

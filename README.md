@@ -429,6 +429,17 @@ deckprobe -c x \
   deck.pptx
 ```
 
+List what is on chosen slides, how it animates, or where drawings sit in Word
+and Excel files. These inventories are explicit-only and never part of a
+preset:
+
+```sh
+deckprobe -t slide_objects -O slides=2 --view values --pretty deck.pptx
+deckprobe -t slide_motion -O slides=all deck.pptx
+deckprobe -t drawing_objects -O stories=all report.docx
+deckprobe -t drawing_objects -O sheet=Sales book.xlsx
+```
+
 Preview the selected paths without executing non-header probes:
 
 ```sh

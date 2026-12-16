@@ -178,6 +178,12 @@ consumers; those keys are omitted from the interactive examples below.
 | `@format` | Format-specific targets available at the active level |
 | `@all` | Every target available at the active level |
 
+Presets never include an explicit-only target such as
+[`powerpoint.slide_objects`](#powerpoint-slide-objects),
+[`powerpoint.slide_motion`](#powerpoint-slide-motion), or the
+[Word and Excel drawing placements](#word-and-excel-drawing-placements), whose
+cost depends on a selection you supply; name it with `-t`.
+
 `@summary` deliberately omits a format statistic when the current driver can
 only obtain it through a full-file path. For example, request PDF page count
 through `@structure` or `page_count` until a range-aware page-tree path is
@@ -363,6 +369,255 @@ deckprobe -O repair_xref=safe -O max_objects=50000 report.pdf
 ```
 
 When the same option is repeated, the last value wins. Unknown options and values are rejected by the selected driver.
+
+## PowerPoint slide objects
+
+`powerpoint.slide_objects` lists the drawing objects of chosen slides — their
+identity, group tree, paint order, placement, and the parts they reference —
+without rendering anything. It is explicit-only: presets skip it, and it needs
+a selection.
+
+```bash
+deckprobe -t slide_objects -O slides=2 --view values --pretty deck.pptx
+deckprobe -t slide_objects -O slides=2-4 deck.pptx
+deckprobe -t slide_objects -O slides=all -O text_preview_chars=80 deck.pptx
+```
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `powerpoint.slides` (`slides`) | `N` or `N-M`, one-based in presentation order, or `all` | none; required |
+| `powerpoint.text_preview_chars` (`text_preview_chars`) | `0`–`200` characters of text per object | `0`, no document text |
+
+The SDK takes the same settings: `targets: ["powerpoint.slide_objects"]` with
+`formatOptions: { "powerpoint.slides": "2" }`. Its `SlideObjectsValue` type and
+the `powerpointSlideObjects` definition in `deckprobe schema` describe the value.
+
+**What it reads.** `ppt/presentation.xml`, its relationships, and each selected
+slide with its relationships. A slide layout and master are read only to resolve
+a placeholder's inherited transform. Images, media, charts, and every other
+referenced part are named but never decompressed, and external targets are never
+fetched. Probing one slide of a deck with large embedded videos expands only a
+few kilobytes; `execution.actual_cost` reports the I/O.
+
+**Scope.** The inventory is slide-local (`"scope": "slide-local"`). Layout and
+master artwork is not listed, so an empty object list does not mean the
+rendered slide is blank.
+
+**Slides.** `slides` has one record per index in `selection.indexes`:
+`index`, `slide_id` (from `p:sldId`), `part`, `hidden` (`show="0"` on the
+slide), `layout_part`, `objects`, and `complete`. A range that runs past the
+last slide is reported in `selection.unavailable` rather than rejected.
+
+**Objects** are listed in document order, so a group precedes its children.
+
+| Field | Meaning |
+| --- | --- |
+| `key` | `<part>#<cNvPr id>`, with the part as stored in the package; stable for an unchanged file. A repeated ID becomes `#5~2`, `#5~3` with `duplicate_id: true`; an object without one gets `#~<ordinal>` and `missing_id: true`. `%`, `#` and `~` inside an ID are percent-encoded |
+| `shape_id`, `name` | `cNvPr/@id` and `@name` as written |
+| `kind` | `shape`, `picture`, `media` (a picture that plays audio or video), `group`, `connector`, `table`, `chart`, `diagram`, `ole_object`, `content_part`, or `unknown` with `graphic_uri` or `element` |
+| `parent_key`, `depth`, `z_order` | The containing group, nesting depth, and paint order among siblings (`0` is backmost) |
+| `hidden` | `cNvPr/@hidden` |
+| `placeholder` | `{ "type", "index" }` from `p:ph`; `type` defaults to `obj` as in PresentationML |
+| `has_text` | The object (not its group's children) contains non-whitespace text |
+| `text_preview`, `text_truncated` | Only with `text_preview_chars`; paragraphs are joined with `\n` |
+| `geometry` | The transform; `null` with a `geometry_unresolved` reason when none exists |
+| `child_space` | A group's child coordinate space (`a:chOff`, `a:chExt`); the group's own box when the file omits them |
+| `refs` | Relationship attributes used by the object, in document order; at most 64, then `refs_truncated: true` |
+
+`geometry` has `x`, `y`, `width`, `height` in EMU, `rotation` in degrees
+clockwise, and `flip: { "horizontal", "vertical" }`. `space` is `slide`, or
+`group` when the numbers are in the parent group's `child_space`; map such a
+point into the parent with `parent.x + (x − child_space.x) × parent.width /
+child_space.width`, the same for `y`, then apply the parent's own rotation and
+flips. `source` is `slide`, or `layout`/`master` when a placeholder inherits its
+transform: a slide placeholder matches the layout by `index`, then by `type`, and
+the master by type family. A missing transform is `null`, never a zero origin.
+
+Each `refs` entry has `rel_id`, the `attribute` that holds it (`embed`, `link`,
+`id`, ...), the relationship `role` (`image`, `chart`, `video`, `hyperlink`,
+...), the resolved internal `part`, or `target` and `external: true` for an
+external URI. `missing: true` marks a relationship ID the slide does not define
+or an internal part absent from the package; an empty ID, as on action buttons,
+is not a reference. Two placements of one image are two objects whose refs
+name the same `part`.
+
+**Limits and partial results.** An inventory stops at 5,000 objects, at groups
+nested 32 deep, and after 4 MiB of serialized output. Every part it parses is
+limited to 200,000 XML elements, 256 levels of nesting, 512 attributes per
+element and 128 namespace declarations in scope; names and other strings are
+cut at 256 characters, and at most 100 issues are listed (then one
+`issue_limit`). The scan shares the probe's byte and time budget and charges it
+per element and per attribute while it parses. When a limit or the budget ends the scan, the slides
+already read are returned, every remaining selected slide gets a record with
+`complete: false` and a `not_scanned` issue, and top-level `complete` becomes
+`false`. `issues` gives a `code` (`budget_exceeded`, `not_scanned`,
+`object_limit`, `output_limit`, `depth_limit`, `node_limit`,
+`missing_relationship`, `missing_part`, `missing_slide_part`, `unreadable_part`,
+`malformed_xml`, `issue_limit`) with the affected slide or part, and the report
+adds an `INCOMPLETE_INVENTORY` warning. Problems in the document itself, even a
+missing or malformed `ppt/presentation.xml`, are reported this way; only an
+invalid request fails the probe, so other requested targets are kept.
+`complete` is `false` only when something selected — a slide, its objects, or
+their references — could not be listed; a layout or master that cannot be read
+only leaves the placeholders that needed it with `geometry_unresolved`. The
+target itself stays `resolved` and the report `ok`, as with other
+partial-but-valid answers, so check `complete` before treating a short list as
+the whole slide.
+
+## PowerPoint slide motion
+
+`powerpoint.slide_motion` reports what a slide's XML stores about motion: the
+slide transition, the animation timing tree with its targets and triggers, and
+the build list. It is explicit-only and takes the same selection as
+`powerpoint.slide_objects`. Nothing is evaluated: no timeline is computed and no
+start time is invented.
+
+```bash
+deckprobe -t slide_motion -O slides=3 --view values --pretty deck.pptx
+deckprobe -t slide_motion,slide_objects -O slides=all deck.pptx
+```
+
+It reads `ppt/presentation.xml`, its relationships, and the selected slides,
+nothing else. Keys are the same `<part>#<cNvPr id>` keys as
+`powerpoint.slide_objects`, so the two join directly; with duplicate shape IDs a
+key names the first object with that ID.
+
+Each record in `slides` has `index`, `slide_id`, `part`, `hidden`,
+`transition`, `timing`, `builds`, `complete`, and `static`, which is `true` only
+for a fully read slide with no transition, no timing nodes, no unmodelled
+timing elements and no builds; a slide whose timing DeckProbe cannot fully
+model is never called static.
+
+**`transition`** is `null` when the slide has none. Otherwise: `effect`, the
+effect element's local name (`fade`, `push`, `vortex`, ...) with
+`effect_namespace` and `effect_attributes`; `speed` as written (`slow`, `med`,
+`fast`); `duration_ms` from `p14:dur`; `advance_on_click` and
+`advance_after_ms` (`advClick`, `advTm`); and `sound`. An attribute the file
+omits is `null`, so an omitted value is never confused with an explicit
+`false` or `0`. A markup-compatibility block contributes its first `mc:Choice`.
+
+**`timing`** is `null` when the slide has no `p:timing`. `nodes` lists every
+time node (`par`, `seq`, `excl`, `set`, `anim`, `animEffect`, `animMotion`,
+`animRot`, `animScale`, `animClr`, `cmd`, `audio`, `video`) in XML order with:
+
+| Field | Meaning |
+| --- | --- |
+| `order` | One-based position in XML order; `parent` and `effect` refer to it |
+| `id` | `p:cTn/@id` as written |
+| `kind`, `parent` | The element and its enclosing time node |
+| `effect` | The nearest node with a preset class (the effect this node belongs to), itself included |
+| `node_type`, `preset`, `group_id` | `nodeType` (`clickEffect`, `afterEffect`, `mainSeq`, `interactiveSeq`, ...), `{ class, id, subtype }` from `presetClass` (`entr`, `exit`, `emph`, `path`, ...), and `grpId` |
+| `duration`, `repeat_count`, `fill` | As written: `dur` in milliseconds or `indefinite`, `repeatCount` in thousandths of a repetition or `indefinite`, and the `fill` keyword |
+| `start_conditions`, `end_conditions` | Each `p:cond`: `delay` and `event` as written, the `trigger` it names, and `time_node`/`runtime_node` references |
+| `previous_conditions`, `next_conditions` | A sequence's navigation conditions |
+| `iterate`, `attributes` | `p:iterate` (by letter or word) and the node element's own attributes |
+
+`references` lists every shape a node touches. `role` is `target` for an
+animated element and `trigger` for the shape whose event starts or ends a node
+(`condition` says which list: `start`, `end`, `previous` or `next`), so a click
+on shape A that animates shape B gives a trigger on A and a target on B. Each
+reference names its `node`, `node_kind`, and `effect`, the `target_kind`
+(`shape`, `ink`, `slide`, `sound`), `shape_id` and `key`, `sub` for explicit
+sub-targeting (`paragraphs` or `characters` with `start` and `end`, `graphic`,
+`sub_shape`, `ole_chart`, `background`), and `dangling: true` when no object on
+the slide has that ID. One shape with a click entrance and a later exit gives
+two target references with the same key and different `effect`s.
+
+`unhandled` counts timing elements DeckProbe does not model, by name; their
+contents are not listed. `builds` lists `p:bldLst` entries (`bldP`,
+`bldGraphic`, `bldOleChart`, `bldDgm`) with `shape_id`, `key`, `group_id`, the
+remaining `attributes` (for example `build: "p"` for a paragraph build), its
+`children` (for example `bldAsOne` or `bldSub` under `bldGraphic`), and
+`dangling`; a build pairs with the effects whose targets share its shape and
+group ID.
+
+A timing tree stops at 10,000 nodes or 64 levels, a condition list keeps 64
+entries, and the inventory shares the 4 MiB output limit across slides; the
+slide then has `complete: false` and a `node_limit`, `depth_limit` or
+`output_limit` issue, with the same partial-result rules as
+`powerpoint.slide_objects`.
+
+
+## Word and Excel drawing placements
+
+`word.drawing_objects` and `excel.drawing_objects` answer "where is this
+drawing used?" for modern Word and Excel files: each placement of a DrawingML
+picture, shape, chart, group or canvas, with its locator and the parts it
+references. Both are explicit-only. Text, cell values, chart data, image bytes
+and pagination are out of scope: no page number or screen position is
+inferred.
+
+```bash
+deckprobe -t drawing_objects report.docx                      # main body
+deckprobe -t drawing_objects -O stories=all report.docx       # body, headers and footers
+deckprobe -t drawing_objects -O sheet=2 book.xlsx             # one sheet by position
+deckprobe -t drawing_objects -O sheet=Sales book.xlsx         # by name; name:2024 for a numeric name
+deckprobe -t drawing_objects -O sheet=all book.xlsx
+```
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `word.stories` (`stories`) | `body`, `headers`, `footers`, comma-separated, or `all` | `body` |
+| `excel.sheet` (`sheet`) | `N` (one-based workbook order), a sheet name (matched without regard to case), `name:NAME`, or `all` | none; required |
+
+**Keys.** A placement's `key` is `<part>#<ordinal>`: the story part (Word) or
+drawing part (Excel), and the placement's one-based position in that part in
+document order. Keys are stable for repeated probes of an unchanged file.
+`native_id` (`wp:docPr/@id` or `cNvPr/@id`) is reported as written and is not
+assumed unique: two sheets commonly reuse ID 2. Relationship IDs are resolved
+per source part.
+
+**Shared fields.** `kind` is `picture`, `shape`, `group`, `canvas`, `chart`,
+`diagram`, `table`, `connector`, `content_part`, or `unknown` with
+`graphic_uri`; `name` and `hidden` come from the drawing's properties; `refs`
+has the same form as in [PowerPoint slide objects](#powerpoint-slide-objects),
+so two placements of one image name the same `part`, and missing or external
+targets are flagged, never fetched.
+
+**Word.** The main part comes from the package relationships, and headers and
+footers from its relationships, each listed once by part. Each `w:drawing` is
+a placement with `story` (`body`, `header`, `footer`), `part`, `placement`
+(`inline` or `floating`), `extent` in EMU, `has_description` (alt text present;
+the text itself is not returned) and, for a floating drawing, `floating`:
+`horizontal` and `vertical` (`relative_from`, and an EMU `offset` or an `align`
+keyword), `simple_position`, `behind_text`, `layer_order` (`relativeHeight`),
+`allow_overlap`, `layout_in_cell`, `locked`, and `wrap`. An attribute the file
+omits is `null`. A drawing inside another, such as a picture in a text box, is
+its own placement with `container_key` naming the drawing that holds it; each
+lists only its own references. Drawings inside an `mc:Fallback` duplicate
+their `mc:Choice` and are not listed. Legacy VML (`w:pict`, `w:object`),
+including VML inside a drawing, is counted per story in `vml_count` and
+reported as an `unsupported_representation` issue.
+
+**Excel.** `xl/workbook.xml` (via the package relationships) names the sheets.
+For each chosen sheet only its relationships are read, which name its drawing
+part; the sheet's cell XML is never read, and neither is any other sheet's.
+Each anchor in the drawing part is a placement with `sheet` (`index`, `name`,
+`part`), `drawing_part`, and `anchor`: `type` (`two_cell`, `one_cell`,
+`absolute`), `edit_as`, `from` and `to` markers (`column` and `row` are
+zero-based indexes, `column_offset` and `row_offset` are EMU; integers as
+stored, or the stored text of a value such as a universal measure like `1in`),
+`position` and `extent` in EMU. `selection.sheets` lists each chosen sheet with
+its `state`, `drawing_parts` and `legacy_drawing_parts`; a legacy VML drawing
+(comment notes, form controls) is reported as `unsupported_representation`, and
+a drawing relationship that points at anything but a SpreadsheetDrawing part as
+`unexpected_part`. A sheet that does not exist is reported in
+`selection.unavailable`. When `xl/workbook.xml` is missing or malformed the
+value says so in `issues`, `sheet_count` is `null`, and no sheet is called
+unavailable. A drawing part shared by two sheets is listed under each; keys
+after the first add `~sheet<N>`.
+
+**Partial results** follow the [slide objects](#powerpoint-slide-objects)
+rules: 5,000 placements, 64 references each, 4 MiB of output, the same XML
+limits, a shared byte and time budget, `complete: false` with `issues`
+(`budget_exceeded`, `not_scanned`, `missing_relationship`, `missing_part`,
+`unreadable_part`, `malformed_xml`, `node_limit`, `placement_limit`,
+`output_limit`, `unsupported_representation`, `unexpected_part`,
+`issue_limit`) and an `INCOMPLETE_INVENTORY` warning. An empty `placements`
+list with `complete: true` means the selection has no DrawingML placements. A
+Word body is streamed and only its drawings are kept in memory; together they
+share the 200,000-element limit, and reaching it, or the budget, returns the
+drawings found before that point.
 
 ## Resource limits
 

@@ -85,6 +85,7 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
         evidence,
         options.plan_only,
         &request,
+        &driver.explicit_targets(),
     );
     let status = if !options.plan_only && !unresolved_targets.is_empty() {
         "partial"
@@ -487,11 +488,15 @@ fn selector_targets(
     level: ProbeLevel,
 ) -> Option<BTreeSet<String>> {
     let applicable = driver.applicable_targets(level);
+    let explicit = driver.explicit_targets();
     let available = |predicate: &dyn Fn(&TargetSpec) -> bool| {
         specs
             .iter()
             .filter(|spec| {
-                spec.min_level <= level && applicable.contains(&spec.id) && predicate(spec)
+                spec.min_level <= level
+                    && applicable.contains(&spec.id)
+                    && !explicit.contains(&spec.id)
+                    && predicate(spec)
             })
             .map(|spec| spec.id.clone())
             .collect::<BTreeSet<_>>()
@@ -741,6 +746,7 @@ fn merge_results(
     evidence: Vec<Evidence>,
     plan_only: bool,
     request: &ProbeRequest,
+    explicit_targets: &BTreeSet<String>,
 ) -> (BTreeMap<String, Evidence>, Vec<Diagnostic>, Vec<String>) {
     let mut results = BTreeMap::new();
     for item in evidence
@@ -779,6 +785,47 @@ fn merge_results(
             message: format!("no path satisfies {target} at requested level/confidence"),
         })
         .collect::<Vec<_>>();
+    diagnostics.extend(
+        results
+            .iter()
+            .filter(|(target, result)| {
+                explicit_targets.contains(*target)
+                    && result.status == TargetStatus::Resolved
+                    && result
+                        .value
+                        .as_ref()
+                        .and_then(|value| value.get("complete"))
+                        .and_then(Value::as_bool)
+                        == Some(false)
+                    && result
+                        .value
+                        .as_ref()
+                        .and_then(|value| value.get("issues"))
+                        .is_some()
+            })
+            .map(|(target, result)| {
+                let codes = result
+                    .value
+                    .as_ref()
+                    .and_then(|value| value.get("issues"))
+                    .and_then(Value::as_array)
+                    .map(|issues| {
+                        issues
+                            .iter()
+                            .filter_map(|issue| issue.get("code").and_then(Value::as_str))
+                            .collect::<BTreeSet<_>>()
+                            .into_iter()
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default();
+                Diagnostic {
+                    level: "warning".to_owned(),
+                    code: "INCOMPLETE_INVENTORY".to_owned(),
+                    message: format!("{target} covers only part of the selection: {codes}"),
+                }
+            }),
+    );
     diagnostics.extend(
         results
             .iter()

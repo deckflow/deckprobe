@@ -14,6 +14,14 @@ pub trait FormatDriver {
     fn options(&self) -> Vec<OptionSpec>;
     fn default_targets(&self, level: crate::ProbeLevel) -> BTreeSet<String>;
 
+    /// Targets that run only when named explicitly. Presets such as `@all` and
+    /// `@format` skip them, so adding one never changes the cost or output of
+    /// an existing preset. Use it for inventories whose size depends on a
+    /// caller-chosen selection.
+    fn explicit_targets(&self) -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+
     /// Targets for which this driver declares at least one executable path at
     /// the requested level. The common target catalog is intentionally broader
     /// than any one format, so selectors must use path applicability instead of

@@ -1,3 +1,5 @@
+mod drawing_objects;
+
 use std::collections::BTreeSet;
 
 use deckprobe_core::{
@@ -128,17 +130,37 @@ impl FormatDriver for ExcelDriver {
         let mut targets = common_target_specs();
         targets.extend(office_target_specs());
         targets.extend(Self::excel_targets());
+        targets.push(TargetSpec::new(
+            drawing_objects::TARGET,
+            "Drawing anchors on the sheets chosen with -O sheet=N, NAME or all: kind, cell markers, offsets, extent and part references (explicit only)",
+            "object|null",
+            TargetScope::Format,
+            ProbeLevel::Metadata,
+        ));
         targets
     }
 
     fn options(&self) -> Vec<OptionSpec> {
-        vec![OptionSpec {
-            key: "excel.workbook_path".to_owned(),
-            description: "Select workbook.xml exact path or faster inventory estimate".to_owned(),
-            value_type: "enum".to_owned(),
-            default: "auto".to_owned(),
-            allowed: vec!["auto".to_owned(), "xml".to_owned(), "inventory".to_owned()],
-        }]
+        vec![
+            OptionSpec {
+                key: "excel.workbook_path".to_owned(),
+                description: "Select workbook.xml exact path or faster inventory estimate".to_owned(),
+                value_type: "enum".to_owned(),
+                default: "auto".to_owned(),
+                allowed: vec!["auto".to_owned(), "xml".to_owned(), "inventory".to_owned()],
+            },
+            OptionSpec {
+                key: drawing_objects::SHEET_OPTION.to_owned(),
+                description: "Sheets excel.drawing_objects reads: N (one-based workbook order), a name (name:NAME when it looks numeric) or all".to_owned(),
+                value_type: "string".to_owned(),
+                default: "none".to_owned(),
+                allowed: vec![],
+            },
+        ]
+    }
+
+    fn explicit_targets(&self) -> BTreeSet<String> {
+        BTreeSet::from([drawing_objects::TARGET.to_owned()])
     }
 
     fn default_targets(&self, level: ProbeLevel) -> BTreeSet<String> {
@@ -289,17 +311,32 @@ impl FormatDriver for ExcelDriver {
                 20,
             ));
         }
+        // The most expensive path, so it runs last: a budget it exhausts
+        // cannot discard another path's results.
+        paths.push(PathDescriptor::new(
+            drawing_objects::TARGET,
+            &[drawing_objects::TARGET],
+            ProbeLevel::Metadata,
+            Confidence::Exact,
+            64,
+        ));
         Ok(paths)
     }
 
     fn validate_options(&self, request: &ProbeRequest) -> Result<()> {
         for (key, value) in &request.format_options {
-            if key != "excel.workbook_path" {
-                return Err(DeckProbeError::InvalidRequest(format!(
-                    "unknown Excel option: {key}"
-                )));
-            }
-            if !["auto", "xml", "inventory"].contains(&value.as_str()) {
+            let valid = match key.as_str() {
+                "excel.workbook_path" => ["auto", "xml", "inventory"].contains(&value.as_str()),
+                drawing_objects::SHEET_OPTION => {
+                    drawing_objects::SheetSelection::parse(value).is_some()
+                }
+                _ => {
+                    return Err(DeckProbeError::InvalidRequest(format!(
+                        "unknown Excel option: {key}"
+                    )));
+                }
+            };
+            if !valid {
                 return Err(DeckProbeError::InvalidRequest(format!(
                     "invalid {key}: {value}"
                 )));
@@ -311,7 +348,7 @@ impl FormatDriver for ExcelDriver {
     fn execute(
         &self,
         context: &mut ProbeContext,
-        _request: &ProbeRequest,
+        request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
         let mut session = Some(OoxmlSession::open(context)?);
@@ -324,6 +361,20 @@ impl FormatDriver for ExcelDriver {
             context.check_time()?;
             match path.as_str() {
                 "ooxml.identity" => output.extend(identity_path_evidence(context, &self.profile)),
+                drawing_objects::TARGET => {
+                    let value = drawing_objects::inventory(
+                        session.as_mut().expect("package session"),
+                        context,
+                        request,
+                    )?;
+                    output.push(Evidence::resolved(
+                        drawing_objects::TARGET,
+                        value,
+                        Confidence::Exact,
+                        path,
+                        "drawing parts of the selected stories or sheets",
+                    ));
+                }
                 "ooxml.core_properties"
                 | "ooxml.app_properties"
                 | "ooxml.package_inventory"

@@ -1,3 +1,6 @@
+mod slide_motion;
+mod slide_objects;
+
 use std::collections::BTreeSet;
 
 use deckprobe_core::{
@@ -118,6 +121,20 @@ impl PowerPointDriver {
                 Metadata,
             ),
             TargetSpec::new(
+                slide_objects::TARGET,
+                "Per-slide drawing objects: identity, group tree, placement and part references (explicit only; needs -O slides=N, N-M or all)",
+                "object|null",
+                Format,
+                Metadata,
+            ),
+            TargetSpec::new(
+                slide_motion::TARGET,
+                "Per-slide transition, timing tree, animation targets and builds as stored (explicit only; needs -O slides=N, N-M or all)",
+                "object|null",
+                Format,
+                Metadata,
+            ),
+            TargetSpec::new(
                 "powerpoint.comment_part_count",
                 "Unique PowerPoint comment XML part count (not logical comment count)",
                 "u64",
@@ -153,18 +170,45 @@ impl FormatDriver for PowerPointDriver {
     }
 
     fn options(&self) -> Vec<OptionSpec> {
-        vec![OptionSpec {
-            key: "powerpoint.slide_count_path".to_owned(),
-            description: "Use saved app property for speed or presentation.xml for exact count"
-                .to_owned(),
-            value_type: "enum".to_owned(),
-            default: "auto".to_owned(),
-            allowed: vec![
-                "auto".to_owned(),
-                "app-properties".to_owned(),
-                "presentation-xml".to_owned(),
-            ],
-        }]
+        vec![
+            OptionSpec {
+                key: "powerpoint.slide_count_path".to_owned(),
+                description: "Use saved app property for speed or presentation.xml for exact count"
+                    .to_owned(),
+                value_type: "enum".to_owned(),
+                default: "auto".to_owned(),
+                allowed: vec![
+                    "auto".to_owned(),
+                    "app-properties".to_owned(),
+                    "presentation-xml".to_owned(),
+                ],
+            },
+            OptionSpec {
+                key: slide_objects::SLIDES_OPTION.to_owned(),
+                description: "Slides powerpoint.slide_objects and powerpoint.slide_motion read: N or N-M (one-based, presentation order) or all"
+                    .to_owned(),
+                value_type: "string".to_owned(),
+                default: "none".to_owned(),
+                allowed: vec![],
+            },
+            OptionSpec {
+                key: slide_objects::PREVIEW_OPTION.to_owned(),
+                description: format!(
+                    "Characters of text preview per object in powerpoint.slide_objects (0 to {})",
+                    slide_objects::MAX_PREVIEW_CHARS
+                ),
+                value_type: "u64".to_owned(),
+                default: "0".to_owned(),
+                allowed: vec![],
+            },
+        ]
+    }
+
+    fn explicit_targets(&self) -> BTreeSet<String> {
+        BTreeSet::from([
+            slide_objects::TARGET.to_owned(),
+            slide_motion::TARGET.to_owned(),
+        ])
     }
 
     fn default_targets(&self, level: ProbeLevel) -> BTreeSet<String> {
@@ -280,6 +324,15 @@ impl FormatDriver for PowerPointDriver {
                 2,
             ),
         ];
+        for target in [slide_objects::TARGET, slide_motion::TARGET] {
+            paths.push(PathDescriptor::new(
+                target,
+                &[target],
+                ProbeLevel::Metadata,
+                Confidence::Exact,
+                16,
+            ));
+        }
         if matches!(Self::slide_count_path(request), "auto" | "app-properties") {
             paths.push(PathDescriptor::new(
                 "powerpoint.app_statistics",
@@ -309,12 +362,21 @@ impl FormatDriver for PowerPointDriver {
 
     fn validate_options(&self, request: &ProbeRequest) -> Result<()> {
         for (key, value) in &request.format_options {
-            if key != "powerpoint.slide_count_path" {
-                return Err(DeckProbeError::InvalidRequest(format!(
-                    "unknown PowerPoint option: {key}"
-                )));
-            }
-            if !["auto", "app-properties", "presentation-xml"].contains(&value.as_str()) {
+            let valid = match key.as_str() {
+                "powerpoint.slide_count_path" => {
+                    ["auto", "app-properties", "presentation-xml"].contains(&value.as_str())
+                }
+                slide_objects::SLIDES_OPTION => slide_objects::Selection::parse(value).is_some(),
+                slide_objects::PREVIEW_OPTION => {
+                    slide_objects::parse_preview_chars(value).is_some()
+                }
+                _ => {
+                    return Err(DeckProbeError::InvalidRequest(format!(
+                        "unknown PowerPoint option: {key}"
+                    )));
+                }
+            };
+            if !valid {
                 return Err(DeckProbeError::InvalidRequest(format!(
                     "invalid {key}: {value}"
                 )));
@@ -326,7 +388,7 @@ impl FormatDriver for PowerPointDriver {
     fn execute(
         &self,
         context: &mut ProbeContext,
-        _request: &ProbeRequest,
+        request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
         let mut session = Some(OoxmlSession::open(context)?);
@@ -445,6 +507,26 @@ impl FormatDriver for PowerPointDriver {
                             "unique PowerPoint comment XML parts",
                         ),
                     ]);
+                }
+                slide_objects::TARGET | slide_motion::TARGET => {
+                    let mode = if path == slide_objects::TARGET {
+                        slide_objects::Mode::Objects
+                    } else {
+                        slide_objects::Mode::Motion
+                    };
+                    let value = slide_objects::inventory(
+                        session.as_mut().expect("package session"),
+                        context,
+                        request,
+                        mode,
+                    )?;
+                    output.push(Evidence::resolved(
+                        mode.target(),
+                        value,
+                        Confidence::Exact,
+                        path,
+                        "ppt/presentation.xml and the selected slide parts",
+                    ));
                 }
                 "powerpoint.app_statistics" => {
                     let properties = session

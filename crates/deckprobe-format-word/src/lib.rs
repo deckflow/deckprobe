@@ -1,3 +1,5 @@
+mod drawing_objects;
+
 use std::collections::BTreeSet;
 
 use deckprobe_core::{
@@ -108,22 +110,42 @@ impl FormatDriver for WordDriver {
         let mut targets = common_target_specs();
         targets.extend(office_target_specs());
         targets.extend(Self::word_targets());
+        targets.push(TargetSpec::new(
+            drawing_objects::TARGET,
+            "Drawing placements in the body, or headers and footers with -O stories=...: kind, inline or floating, extent, declared position and part references (explicit only)",
+            "object|null",
+            TargetScope::Format,
+            ProbeLevel::Metadata,
+        ));
         targets
     }
 
     fn options(&self) -> Vec<OptionSpec> {
-        vec![OptionSpec {
-            key: "word.statistics_path".to_owned(),
-            description: "Choose fast saved properties or document XML fallbacks where available"
-                .to_owned(),
-            value_type: "enum".to_owned(),
-            default: "auto".to_owned(),
-            allowed: vec![
-                "auto".to_owned(),
-                "app-properties".to_owned(),
-                "document-xml".to_owned(),
-            ],
-        }]
+        vec![
+            OptionSpec {
+                key: "word.statistics_path".to_owned(),
+                description: "Choose fast saved properties or document XML fallbacks where available"
+                    .to_owned(),
+                value_type: "enum".to_owned(),
+                default: "auto".to_owned(),
+                allowed: vec![
+                    "auto".to_owned(),
+                    "app-properties".to_owned(),
+                    "document-xml".to_owned(),
+                ],
+            },
+            OptionSpec {
+                key: drawing_objects::STORIES_OPTION.to_owned(),
+                description: "Stories word.drawing_objects reads: body, headers, footers (comma-separated) or all".to_owned(),
+                value_type: "string".to_owned(),
+                default: "body".to_owned(),
+                allowed: vec![],
+            },
+        ]
+    }
+
+    fn explicit_targets(&self) -> BTreeSet<String> {
+        BTreeSet::from([drawing_objects::TARGET.to_owned()])
     }
 
     fn default_targets(&self, level: ProbeLevel) -> BTreeSet<String> {
@@ -265,17 +287,32 @@ impl FormatDriver for WordDriver {
                 40,
             ));
         }
+        // The most expensive path, so it runs last: a budget it exhausts
+        // cannot discard another path's results.
+        paths.push(PathDescriptor::new(
+            drawing_objects::TARGET,
+            &[drawing_objects::TARGET],
+            ProbeLevel::Metadata,
+            Confidence::Exact,
+            64,
+        ));
         Ok(paths)
     }
 
     fn validate_options(&self, request: &ProbeRequest) -> Result<()> {
         for (key, value) in &request.format_options {
-            if key != "word.statistics_path" {
-                return Err(DeckProbeError::InvalidRequest(format!(
-                    "unknown Word option: {key}"
-                )));
-            }
-            if !["auto", "app-properties", "document-xml"].contains(&value.as_str()) {
+            let valid = match key.as_str() {
+                "word.statistics_path" => {
+                    ["auto", "app-properties", "document-xml"].contains(&value.as_str())
+                }
+                drawing_objects::STORIES_OPTION => drawing_objects::parse_stories(value).is_some(),
+                _ => {
+                    return Err(DeckProbeError::InvalidRequest(format!(
+                        "unknown Word option: {key}"
+                    )));
+                }
+            };
+            if !valid {
                 return Err(DeckProbeError::InvalidRequest(format!(
                     "invalid {key}: {value}"
                 )));
@@ -300,6 +337,20 @@ impl FormatDriver for WordDriver {
             context.check_time()?;
             match path.as_str() {
                 "ooxml.identity" => output.extend(identity_path_evidence(context, &self.profile)),
+                drawing_objects::TARGET => {
+                    let value = drawing_objects::inventory(
+                        session.as_mut().expect("package session"),
+                        context,
+                        request,
+                    )?;
+                    output.push(Evidence::resolved(
+                        drawing_objects::TARGET,
+                        value,
+                        Confidence::Exact,
+                        path,
+                        "drawing parts of the selected stories or sheets",
+                    ));
+                }
                 "ooxml.core_properties"
                 | "ooxml.app_properties"
                 | "ooxml.package_inventory"

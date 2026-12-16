@@ -357,6 +357,28 @@ jobs:
             fi
             npm publish "$directory" --access public --provenance --tag "$publish_tag"
           done
+      # The next job resolves these versions into the lockfile. A publish is not
+      # immediately readable (2.8.0 hit a two-minute lag on two of the seven),
+      # so wait here instead of failing the lock refresh.
+      - name: Wait until every platform package is readable
+        working-directory: packages/deckprobe-js
+        shell: bash
+        run: |
+          package_version="$(node -p "require('./package.json').version")"
+          for directory in npm/*/; do
+            name="$(node -p "require('./${directory}package.json').name")"
+            for attempt in $(seq 1 30); do
+              if npm view "$name@$package_version" version --prefer-online >/dev/null 2>&1; then
+                echo "$name@$package_version is readable"
+                break
+              fi
+              if [[ "$attempt" == 30 ]]; then
+                echo "$name@$package_version never became readable" >&2
+                exit 1
+              fi
+              sleep 20
+            done
+          done
 
   publish-npm:
     name: Publish deckprobe to npm

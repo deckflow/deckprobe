@@ -1,3 +1,6 @@
+pub mod drawings;
+pub mod tree;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Seek};
@@ -520,6 +523,132 @@ fn count_unique_typed_parts(
         })
         .collect::<BTreeSet<_>>()
         .len()
+}
+
+/// One `Relationship` element of an OPC `.rels` part.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Relationship {
+    pub id: String,
+    /// The full relationship type URI.
+    pub kind: String,
+    /// The raw `Target` attribute.
+    pub target: String,
+    pub external: bool,
+}
+
+impl Relationship {
+    /// The last segment of the relationship type, such as `image` or `slideLayout`.
+    pub fn role(&self) -> &str {
+        self.kind.rsplit('/').next().unwrap_or(&self.kind)
+    }
+}
+
+/// Parses every relationship in a `.rels` part, in document order.
+pub fn parse_relationships(xml: &str, source: &str) -> Result<Vec<Relationship>> {
+    let mut reader = Reader::from_str(xml);
+    let mut relationships = Vec::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(event)) | Ok(Event::Empty(event))
+                if local_name(event.name().as_ref()) == "relationship" =>
+            {
+                let mut relationship = Relationship {
+                    id: String::new(),
+                    kind: String::new(),
+                    target: String::new(),
+                    external: false,
+                };
+                for attribute in event.attributes() {
+                    let attribute = attribute.map_err(|error| {
+                        DeckProbeError::MalformedInput(format!(
+                            "invalid relationship attributes in {source}: {error}"
+                        ))
+                    })?;
+                    let value = attribute
+                        .decode_and_unescape_value(reader.decoder())
+                        .map_err(|error| {
+                            DeckProbeError::MalformedInput(format!(
+                                "invalid relationship attribute in {source}: {error}"
+                            ))
+                        })?
+                        .into_owned();
+                    match local_name(attribute.key.as_ref()).as_str() {
+                        "id" => relationship.id = value,
+                        "type" => relationship.kind = value,
+                        "target" => relationship.target = value,
+                        "targetmode" => {
+                            relationship.external = value.eq_ignore_ascii_case("external")
+                        }
+                        _ => {}
+                    }
+                }
+                relationships.push(relationship);
+            }
+            Ok(Event::Eof) => break,
+            Err(error) => {
+                return Err(DeckProbeError::MalformedInput(format!(
+                    "invalid relationships XML in {source}: {error}"
+                )));
+            }
+            _ => {}
+        }
+    }
+    Ok(relationships)
+}
+
+/// The `.rels` part that describes `part`, for example
+/// `ppt/slides/_rels/slide1.xml.rels` for `ppt/slides/slide1.xml`.
+pub fn relationships_part_name(part: &str) -> String {
+    match part.rsplit_once('/') {
+        Some((directory, file)) => format!("{directory}/_rels/{file}.rels"),
+        None => format!("_rels/{part}.rels"),
+    }
+}
+
+/// Resolves an internal relationship target against the part that owns the
+/// relationship, the way OPC does: relative to the source part's folder, or
+/// from the package root when the target starts with `/`. Percent-encoded
+/// octets are decoded so the result matches ZIP entry names.
+pub fn resolve_part_target(source_part: &str, target: &str) -> String {
+    let target = percent_decode(target);
+    let mut segments: Vec<&str> = Vec::new();
+    if !target.starts_with('/')
+        && let Some((directory, _)) = source_part.rsplit_once('/')
+    {
+        segments.extend(directory.split('/').filter(|segment| !segment.is_empty()));
+    }
+    for segment in target.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            segment => segments.push(segment),
+        }
+    }
+    segments.join("/")
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (
+                (bytes[index + 1] as char).to_digit(16),
+                (bytes[index + 2] as char).to_digit(16),
+            )
+        {
+            decoded.push((high * 16 + low) as u8);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).unwrap_or_else(|_| value.to_owned())
 }
 
 #[derive(Debug, Default)]
@@ -1123,6 +1252,38 @@ mod tests {
         assert!(facts.has_external);
         assert!(facts.has_embedded);
         assert!(facts.has_signature);
+    }
+
+    #[test]
+    fn relationship_targets_resolve_like_opc_part_names() {
+        assert_eq!(
+            relationships_part_name("ppt/slides/slide1.xml"),
+            "ppt/slides/_rels/slide1.xml.rels"
+        );
+        assert_eq!(relationships_part_name("doc.xml"), "_rels/doc.xml.rels");
+        assert_eq!(
+            resolve_part_target("ppt/slides/slide1.xml", "../media/image%201.png"),
+            "ppt/media/image 1.png"
+        );
+        assert_eq!(
+            resolve_part_target("ppt/presentation.xml", "slides/./slide2.xml"),
+            "ppt/slides/slide2.xml"
+        );
+        assert_eq!(
+            resolve_part_target("ppt/slides/slide1.xml", "/ppt/charts/chart1.xml"),
+            "ppt/charts/chart1.xml"
+        );
+        let relationships = parse_relationships(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/a.png"/>
+                 <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.test" TargetMode="External"/>
+               </Relationships>"#,
+            "test.rels",
+        )
+        .unwrap();
+        assert_eq!(relationships.len(), 2);
+        assert_eq!(relationships[0].role(), "image");
+        assert!(!relationships[0].external && relationships[1].external);
     }
 
     #[test]

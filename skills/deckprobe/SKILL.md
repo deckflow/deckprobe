@@ -85,6 +85,11 @@ presets. It is repeatable and comma-separated: `-t @header,title,page_count`.
 `@summary` deliberately omits a statistic the current driver can only get from a full-file read. PDF
 page count is the notable case — ask for `page_count` or `@structure` explicitly.
 
+A few inventories are explicit-only and never come from a preset: `slide_objects` and
+`slide_motion` (pptx, need `-O slides=N|N-M|all`), and `drawing_objects` (docx body by default;
+xlsx needs `-O sheet=N|NAME|all`). They list where objects sit and what they reference, not their
+content; check `complete` in the value before treating a list as exhaustive.
+
 **Never guess a target name.** The tool documents itself:
 
 ```bash
