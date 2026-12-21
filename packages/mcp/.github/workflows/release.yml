@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      # npm trusted publishing (OIDC) authenticates the publish and signs its
+      # provenance, which records how the artifact was built. No token.
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          # Trusted publishing needs npm 11.5.1 or later, which Node 24 ships.
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      - run: npm ci
+
+      - name: Verify the tag matches every declared version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          manifest="$(node -p "require('./package.json').version")"
+          server="$(node -p "require('./server.json').version")"
+          package="$(node -p "require('./server.json').packages[0].version")"
+          mismatch=0
+          for pair in "package.json:$manifest" "server.json:$server" "server.json/packages[0]:$package"; do
+            if [ "${pair#*:}" != "$tag" ]; then
+              echo "${pair%%:*} declares ${pair#*:}, but the tag is $tag" >&2
+              mismatch=1
+            fi
+          done
+          exit "$mismatch"
+
+      - name: Test
+        run: npm test
+
+      # Makes a re-run safe: a version already on npm can never be republished,
+      # so the job would otherwise fail on the second attempt.
+      - name: Check whether this version is already on npm
+        id: published
+        shell: bash
+        run: |
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$version")
+          if [[ "$status" == 200 ]]; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "$name@$version is already on npm — skipping publish."
+          elif [[ "$status" == 404 ]]; then
+            echo "already=false" >> "$GITHUB_OUTPUT"
+            echo "$name@$version is not on npm yet."
+          else
+            echo "::error::Registry check failed ($status)"
+            exit 1
+          fi
+
+      # The package's trusted publisher on npmjs.com names this repository,
+      # release.yml and the release environment.
+      - name: Publish
+        if: steps.published.outputs.already == 'false'
+        run: npm publish --provenance --access public
+
+  registry:
+    name: Publish to the MCP Registry
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the registry publisher
+        run: |
+          curl -sSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_amd64.tar.gz" \
+            | tar xz mcp-publisher
+
+      - name: Authenticate and publish
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
