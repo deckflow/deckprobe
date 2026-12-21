@@ -1,6 +1,6 @@
 {
   "name": "@deckprobe/mcp",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Local MCP server for checking page counts, metadata, encryption and macro indicators in PDF, Office and iWork files without rendering.",
   "mcpName": "io.github.deckflow/deckprobe",
   "type": "module",

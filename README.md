@@ -16,7 +16,7 @@ Use [DeckProbe](https://github.com/deckflow/deckprobe) through a local stdio con
 
 [CLI and JavaScript](https://github.com/deckflow/deckprobe#quickstart) · [Task skills](https://github.com/deckflow/deckprobe/tree/main/skills) · [npm releases](https://www.npmjs.com/package/@deckprobe/mcp?activeTab=versions) · [Issues](https://github.com/deckflow/deckprobe-mcp-server/issues)
 
-The server and CLI have independent releases. Server 0.1.2 pins the 2.8.0 engine. Query `list_formats` and `list_targets` on your server before using a target from newer CLI documentation.
+The server and CLI have independent releases. This package pins the DeckProbe engine to 2.8.0. Query `list_formats` and `list_targets` on your server before using a target from newer CLI documentation.
 
 An [MCP](https://modelcontextprotocol.io) server that exposes
 [DeckProbe](https://github.com/deckflow/deckprobe) — `ffprobe` for documents — as

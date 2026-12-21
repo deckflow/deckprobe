@@ -9,6 +9,16 @@ range this release was built against is recorded under each entry.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-21
+
+### Changed
+
+- Document how to restrict file access and discover the four local MCP tools.
+- Check the registry response before publishing and exercise the subprocess
+  deadline without depending on how fast a sample document is processed.
+
+The server still uses `deckprobe` 2.8.0. The four tool names, arguments and result formats are unchanged.
+
 ## [0.1.2] - 2026-12-16
 
 ### Changed
@@ -73,6 +83,8 @@ First release.
 
 Engine: `@deckflow/deckprobe` ^2.4.0.
 
-[Unreleased]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/deckflow/deckprobe-mcp-server/releases/tag/v0.1.0
