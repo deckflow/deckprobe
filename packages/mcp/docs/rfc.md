@@ -5,9 +5,12 @@
 | **Status** | Implemented in v0.1.0 — see [Implementation notes](#16-implementation-notes) |
 | **Author** | guangfei.me@gmail.com |
 | **Created** | 2026-08-22 |
-| **Repository** | `deckflow/deckprobe-mcp-server` (standalone; engine consumed from npm) |
-| **Proposed package** | `@deckflow/deckprobe-mcp` · bin `deckprobe-mcp` |
+| **Repository** | [deckflow/deckprobe](https://github.com/deckflow/deckprobe/tree/main/packages/mcp) (`packages/mcp`) |
+| **Package** | `@deckprobe/mcp` · bin `deckprobe-mcp` |
 | **Upstream project** | [deckflow/deckprobe](https://github.com/deckflow/deckprobe) |
+
+> This design records the original proposal. For current setup, see the
+> [server README](../README.md) and [release guide](../CONTRIBUTING.md#releasing-the-mcp-server).
 
 ## 1. Summary
 
@@ -25,7 +28,7 @@ The server is a thin, faithful adapter over the existing CLI contract:
   report.
 - **1 resource** — the bundled report JSON Schema.
 - **stdio transport**, distributed on npm, runnable with a single
-  `npx -y @deckflow/deckprobe-mcp`.
+  `npx -y @deckprobe/mcp`.
 
 It adds no new probing semantics. Everything the report means — confidence
 labels, `partial` status, target statuses, budgets, exit codes — is defined
@@ -77,7 +80,7 @@ Facts about the existing stack that shape the design:
 - **Execution modes**: the README recommends persistent `--jsonl` for
   services and batches — one long-lived process, one compact JSON per input
   line, per-record errors that do not stop the run.
-- **npm package** `@deckflow/deckprobe` ships the *native* binary through
+- **npm package** `deckprobe` ships the *native* binary through
   per-platform optional dependencies (same bytes as the standalone
   installers), plus a WASM `probeFile()` API. The WASM path holds the whole
   file in memory; the native CLI reads only the paths a probe needs.
@@ -101,7 +104,7 @@ deckprobe-mcp  (Node ≥ 20, TypeScript, ESM)
   └─ config.ts      env-based limits and allow-list
         │  argv + stdin/stdout (single-shot or --jsonl)
         ▼
-deckprobe native CLI  (from the @deckflow/deckprobe dependency)
+deckprobe native CLI  (from the deckprobe dependency)
 ```
 
 ### 4.1 Why spawn the CLI instead of calling the WASM SDK
@@ -123,7 +126,7 @@ because both run the same Rust engine.
 ### 4.2 Binary resolution order
 
 1. `DECKPROBE_MCP_BIN` — explicit path, for development and packagers.
-2. The platform binary installed by the server's own `@deckflow/deckprobe`
+2. The platform binary installed by the server's own `deckprobe`
    dependency (resolved the same way `bin/deckprobe.js` does — via the
    per-platform optional package). This is the default: the engine version is
    pinned by the server's lockfile, so behavior is deterministic.
@@ -305,10 +308,10 @@ Security posture:
 
 ## 8. Repository layout and tech stack
 
-Standalone repo, standard single-package layout:
+The TypeScript package has an independent lockfile and build inside the product repository.
 
 ```text
-deckprobe-mcp-server/
+packages/mcp/
 ├── src/
 │   ├── main.ts            # bin entry: --version/--help, connect stdio
 │   ├── server.ts          # buildServer(): registrations + instructions
@@ -325,7 +328,6 @@ deckprobe-mcp-server/
 │   ├── tools.test.ts      # InMemory client ↔ server, no real transport
 │   └── stdio.e2e.test.ts  # spawn the built bin, drive it with the MCP client SDK
 ├── docs/rfc.md            # this document
-├── .github/workflows/     # ci.yml, release.yml
 ├── package.json  tsconfig.json  biome.json
 ├── README.md  LICENSE  CHANGELOG.md  CONTRIBUTING.md  SECURITY.md
 └── server.json            # MCP Registry manifest
@@ -333,22 +335,22 @@ deckprobe-mcp-server/
 
 | Choice | Decision | Rationale |
 |---|---|---|
-| Runtime | Node ≥ 20, ESM only | Matches `@deckflow/deckprobe` engines field |
+| Runtime | Node ≥ 20, ESM only | Matches `deckprobe` engines field |
 | Language | TypeScript, strict | – |
 | MCP SDK | `@modelcontextprotocol/server` v2 (stable line, 2026-07-28 spec) + `zod` v4 | Current stable SDK; zod is its native schema path |
-| Engine | `@deckflow/deckprobe` `^2.x` (regular dependency) | Pins the binary; lockfile makes behavior reproducible |
+| Engine | `deckprobe` `2.8.0` (regular dependency) | Pins the binary; lockfile makes behavior reproducible |
 | Build | plain `tsc` | No bundling needed for a Node bin; mirrors deckprobe-js |
 | Lint/format | Biome | One dev dependency for both |
 | Tests | Vitest + `@modelcontextprotocol/client` | InMemory transport keeps tool tests fast; one e2e over real stdio |
 
 Runtime dependency count: **3** (`@modelcontextprotocol/server`, `zod`,
-`@deckflow/deckprobe`). Keeping this list short is a feature.
+`deckprobe`). Keeping this list short is a feature.
 
 `package.json` essentials:
 
 ```jsonc
 {
-  "name": "@deckflow/deckprobe-mcp",
+  "name": "@deckprobe/mcp",
   "type": "module",
   "bin": { "deckprobe-mcp": "./dist/main.js" },
   "engines": { "node": ">=20" },
@@ -373,11 +375,11 @@ Runtime dependency count: **3** (`@modelcontextprotocol/server`, `zod`,
 
 ## 10. CI / CD
 
-- **ci.yml**: push/PR matrix — `ubuntu-latest`, `macos-latest`,
+- **mcp-ci.yml**: push/PR matrix — `ubuntu-latest`, `macos-latest`,
   `windows-latest` × Node 20/22 — running Biome, `tsc --noEmit`, and Vitest.
   The matrix doubles as a test of platform-binary resolution on all three
   OSes.
-- **release.yml**: on tag `v*` — build, test, `npm publish` with
+- **mcp-release.yml**: on tag `mcp-v*` — build, test, `npm publish` with
   `--provenance` (matching the upstream project's provenance practice), then
   publish `server.json` to the MCP Registry. CHANGELOG follows Keep a
   Changelog; versioning is independent SemVer (the engine dependency range,
@@ -387,7 +389,7 @@ Runtime dependency count: **3** (`@modelcontextprotocol/server`, `zod`,
 
 ```sh
 # Claude Code
-claude mcp add deckprobe -- npx -y @deckflow/deckprobe-mcp
+claude mcp add deckprobe -- npx -y @deckprobe/mcp
 ```
 
 ```jsonc
@@ -395,7 +397,7 @@ claude mcp add deckprobe -- npx -y @deckflow/deckprobe-mcp
 {
   "deckprobe": {
     "command": "npx",
-    "args": ["-y", "@deckflow/deckprobe-mcp"]
+    "args": ["-y", "@deckprobe/mcp"]
     // optional: "env": { "DECKPROBE_MCP_ROOTS": "/Users/me/Documents" }
   }
 }
@@ -434,11 +436,9 @@ teach the same vocabulary).
 
 ## 14. Alternatives considered
 
-- **Monorepo placement** (`packages/deckprobe-mcp` upstream): better version
-  coupling, but the upstream repo is Rust-first with a WASM build chain in
-  its release path; a standalone TS repo releases independently and stays
-  trivial to contribute to. The npm dependency provides the coupling that
-  matters. Can be folded upstream later without breaking the package name.
+- **Separate repository**. The first releases used a dedicated repository.
+  The server now lives in `packages/mcp`, with its own lockfile and release
+  workflow. The engine still comes from npm.
 - **WASM SDK as the primary engine**: rejected for memory behavior and
   process isolation (§4.1); kept as fallback.
 - **One mega-tool with a `mode` field**: fewer tools but a worse schema —
@@ -449,7 +449,7 @@ teach the same vocabulary).
 
 ## 15. Resolved questions
 
-1. **Package name** — confirmed as `@deckflow/deckprobe-mcp`, bin
+1. **Package name** — confirmed as `@deckprobe/mcp`, bin
    `deckprobe-mcp`, registry name `io.github.deckflow/deckprobe`.
 2. **Globs in `probe_batch`** — not accepted. Literal paths only; the agent
    expands globs, which keeps the server free of a second path grammar and of

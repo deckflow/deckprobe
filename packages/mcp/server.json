@@ -3,10 +3,11 @@
   "name": "io.github.deckflow/deckprobe",
   "version": "0.1.3",
   "description": "Inspect PDF, Office, and iWork documents without rendering: counts, metadata, security signals",
-  "websiteUrl": "https://github.com/deckflow/deckprobe-mcp-server",
+  "websiteUrl": "https://github.com/deckflow/deckprobe/tree/main/packages/mcp",
   "repository": {
-    "url": "https://github.com/deckflow/deckprobe-mcp-server",
-    "source": "github"
+    "url": "https://github.com/deckflow/deckprobe",
+    "source": "github",
+    "subfolder": "packages/mcp"
   },
   "packages": [
     {

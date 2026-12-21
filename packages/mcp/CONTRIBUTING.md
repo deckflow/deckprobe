@@ -7,8 +7,10 @@ comes from staying that way.
 ## Getting set up
 
 ```sh
-npm install
+cd packages/mcp   # from the deckflow/deckprobe repository root
+npm ci
 npm test
+npm pack --dry-run --ignore-scripts
 ```
 
 `npm test` runs the typecheck, the linter, the build, and the full suite. The
@@ -26,9 +28,9 @@ npm run build && node dist/main.js --help
 
 | Change | Where |
 | --- | --- |
-| A new target, format, or report field | [Upstream](https://github.com/deckflow/deckprobe). It reaches this server for free. |
+| A new target, format, or report field | [Engine](../../crates/). Update the pinned `deckprobe` dependency and lockfile after the engine ships. |
 | A new tool, or a new option on one | Here — see the design constraints below. |
-| Report wording, confidence semantics, exit codes | Upstream. This server passes them through verbatim. |
+| Report wording, confidence semantics, exit codes | [Engine](../../crates/). The adapter uses its report contract. |
 
 ## Design constraints
 
@@ -65,9 +67,23 @@ Keep commits focused and their subject in the imperative mood. In the pull
 request, say what an agent can do afterwards that it could not before, and note
 any change to the engine dependency range.
 
+## Releasing the MCP server
+
+Keep `package.json`, `package-lock.json`, `server.json` and the npm entry in
+`server.json` at the same server version. The pinned `deckprobe` engine has a
+separate version. Update [CHANGELOG.md](CHANGELOG.md) and check [MCP CI](../../.github/workflows/mcp-ci.yml)
+before release.
+
+The npm trusted publisher for `@deckprobe/mcp` must name `deckflow/deckprobe`,
+workflow `mcp-release.yml`, environment `release`. Once configured, a
+`mcp-vX.Y.Z` tag runs the [release workflow](../../.github/workflows/mcp-release.yml).
+It tests and packages the server, publishes via npm OIDC with provenance,
+then uses GitHub OIDC to publish `io.github.deckflow/deckprobe` to the MCP
+Registry. A rerun skips an existing npm version and continues to the Registry.
+
 ## Reporting bugs
 
 Include the server version, the engine version (both are on the startup line
 this server writes to stderr), the client you are using, the tool arguments, and
-the result you got back. A vulnerability goes privately to the address in
+the result you got back. Report vulnerabilities privately as described in
 [SECURITY.md](SECURITY.md) instead.

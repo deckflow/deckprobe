@@ -7,19 +7,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The server version is independent of the DeckProbe engine version; the engine
 range this release was built against is recorded under each entry.
 
-## [Unreleased]
-
-## [0.1.3] - 2026-12-21
+## 0.1.3 (unreleased)
 
 ### Changed
 
+- Move the server to [`deckflow/deckprobe`](https://github.com/deckflow/deckprobe/tree/main/packages/mcp).
+  The package remains `@deckprobe/mcp` with separate `mcp-v*` release tags.
 - Document how to restrict file access and discover the four local MCP tools.
 - Check the registry response before publishing and exercise the subprocess
   deadline without depending on how fast a sample document is processed.
 
 The server still uses `deckprobe` 2.8.0. The four tool names, arguments and result formats are unchanged.
 
-## [0.1.2] - 2026-12-16
+## 0.1.2 - 2026-12-16
 
 ### Changed
 
@@ -40,7 +40,7 @@ The server still uses `deckprobe` 2.8.0. The four tool names, arguments and resu
 
 Engine: `deckprobe` 2.8.0.
 
-## [0.1.1] - 2026-08-22
+## 0.1.1 - 2026-08-22
 
 ### Added
 
@@ -55,7 +55,7 @@ Engine: `deckprobe` 2.8.0.
 
 Engine: `@deckflow/deckprobe` ^2.4.0.
 
-## [0.1.0] - 2026-08-22
+## 0.1.0 - 2026-08-22
 
 First release.
 
@@ -82,9 +82,3 @@ First release.
   (`DECKPROBE_MCP_ROOTS`).
 
 Engine: `@deckflow/deckprobe` ^2.4.0.
-
-[Unreleased]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.3...HEAD
-[0.1.3]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.2...v0.1.3
-[0.1.2]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.1...v0.1.2
-[0.1.1]: https://github.com/deckflow/deckprobe-mcp-server/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/deckflow/deckprobe-mcp-server/releases/tag/v0.1.0

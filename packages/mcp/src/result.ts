@@ -105,7 +105,7 @@ export async function guard(run: () => Promise<CallToolResult>): Promise<CallToo
       new ServerError(
         "MCP_INTERNAL",
         error instanceof Error ? error.message : String(error),
-        "This is a bug in the DeckProbe MCP server. Please report it at https://github.com/deckflow/deckprobe-mcp-server/issues.",
+        "This is a bug in the DeckProbe MCP server. Please report it at https://github.com/deckflow/deckprobe/issues.",
       ),
     );
   }

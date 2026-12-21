@@ -1,15 +1,21 @@
-name: CI
+name: MCP CI
 
 on:
   push:
     branches: [main]
+    paths: ["packages/mcp/**", ".github/workflows/mcp-*.yml"]
   pull_request:
+    paths: ["packages/mcp/**", ".github/workflows/mcp-*.yml"]
+
+defaults:
+  run:
+    working-directory: packages/mcp
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: mcp-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,11 +32,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+          cache-dependency-path: packages/mcp/package-lock.json
 
       - run: npm ci
 
@@ -44,7 +53,10 @@ jobs:
         run: npm run build
 
       - name: Test
-        run: npx vitest run
+        run: npm exec --offline -- vitest run
 
       - name: Verify the published entry point starts
         run: node dist/main.js --version
+
+      - name: Check npm package contents
+        run: npm pack --ignore-scripts --dry-run

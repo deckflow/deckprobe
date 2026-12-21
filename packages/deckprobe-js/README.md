@@ -1,6 +1,6 @@
 # deckprobe
 
-[Quick start](https://github.com/deckflow/deckprobe#quickstart) · [Agent skills](https://github.com/deckflow/deckprobe/tree/main/skills) · [MCP server](https://github.com/deckflow/deckprobe-mcp-server) · [Issues](https://github.com/deckflow/deckprobe/issues)
+[Quick start](https://github.com/deckflow/deckprobe#quickstart) · [Agent skills](https://github.com/deckflow/deckprobe/tree/main/skills) · [MCP server](https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install) · [Issues](https://github.com/deckflow/deckprobe/issues)
 
 Use Node.js 20 or newer. To check a file before a larger job, request specific facts and inspect the confidence and source of each result. Keep optional dependencies enabled for the native CLI. For integration in Node.js or the browser, import the SDK from the same package.
 

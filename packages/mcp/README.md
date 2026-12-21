@@ -4,9 +4,9 @@
 
 **Let an agent ask what's inside a PDF, Office, or iWork file — without opening it.**
 
-[![CI](https://github.com/deckflow/deckprobe-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/deckflow/deckprobe-mcp-server/actions/workflows/ci.yml)
+[![CI](https://github.com/deckflow/deckprobe/actions/workflows/mcp-ci.yml/badge.svg)](https://github.com/deckflow/deckprobe/actions/workflows/mcp-ci.yml)
 [![npm](https://img.shields.io/npm/v/@deckprobe/mcp.svg)](https://www.npmjs.com/package/@deckprobe/mcp)
-[![License: MIT](https://img.shields.io/badge/license-MIT-2f80ed.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2f80ed.svg)](https://github.com/deckflow/deckprobe/blob/main/packages/mcp/LICENSE)
 
 [Install](#install) · [Tools](#tools) · [Configuration](#configuration) · [Security](#security) · [How it works](#how-it-works) · [DeckProbe](https://github.com/deckflow/deckprobe)
 
@@ -14,9 +14,9 @@
 
 Use [DeckProbe](https://github.com/deckflow/deckprobe) through a local stdio connection. The first npm download needs network access and Node.js 20+. File inspection stays on this machine. Set `DECKPROBE_MCP_ROOTS` to the directory the agent may read.
 
-[CLI and JavaScript](https://github.com/deckflow/deckprobe#quickstart) · [Task skills](https://github.com/deckflow/deckprobe/tree/main/skills) · [npm releases](https://www.npmjs.com/package/@deckprobe/mcp?activeTab=versions) · [Issues](https://github.com/deckflow/deckprobe-mcp-server/issues)
+[CLI and JavaScript](https://github.com/deckflow/deckprobe#quickstart) · [Task skills](https://github.com/deckflow/deckprobe/tree/main/skills) · [npm releases](https://www.npmjs.com/package/@deckprobe/mcp?activeTab=versions) · [Issues](https://github.com/deckflow/deckprobe/issues)
 
-The server and CLI have independent releases. This package pins the DeckProbe engine to 2.8.0. Query `list_formats` and `list_targets` on your server before using a target from newer CLI documentation.
+The [server source](https://github.com/deckflow/deckprobe/tree/main/packages/mcp) lives alongside the CLI. They have independent releases. This package pins the DeckProbe engine to 2.8.0. Query `list_formats` and `list_targets` on your server before using a target from newer CLI documentation.
 
 An [MCP](https://modelcontextprotocol.io) server that exposes
 [DeckProbe](https://github.com/deckflow/deckprobe) — `ffprobe` for documents — as
@@ -25,7 +25,7 @@ macro signals, structure, or integrity, and get back bounded, deterministic JSON
 with confidence, evidence, and measured I/O cost.
 
 Nothing is rendered, no macro runs, no external reference is followed, and no
-network connection is opened. It is safe to point at untrusted files.
+network connection is opened. Treat file contents as untrusted data.
 
 ```jsonc
 // probe { "path": "deck.pptx", "targets": ["slide_count"], "view": "values" }
@@ -50,20 +50,24 @@ Use `npx -y @deckprobe/mcp` to start the server with its matching engine.
 claude mcp add deckprobe -- npx -y @deckprobe/mcp
 ```
 
-**Claude Desktop, Cursor, VS Code, Zed, and anything else reading `mcpServers`**
+**Clients that read `mcpServers`**
+
+Replace the example directory with an absolute path on the host running the server.
+If you omit `DECKPROBE_MCP_ROOTS`, the server can read any file its process can access.
 
 ```jsonc
 {
   "mcpServers": {
     "deckprobe": {
       "command": "npx",
-      "args": ["-y", "@deckprobe/mcp"]
+      "args": ["-y", "@deckprobe/mcp"],
+      "env": { "DECKPROBE_MCP_ROOTS": "/absolute/path/to/project" }
     }
   }
 }
 ```
 
-For a pinned install, `npm install -g @deckprobe/mcp` and use
+For a global install, `npm install -g @deckprobe/mcp` and use
 `deckprobe-mcp` as the command.
 
 Requires Node.js 20 or newer. The engine binary arrives as a per-platform
@@ -198,7 +202,7 @@ attacker-controlled strings: the server passes them through as JSON data and
 never interpolates them into instructions, and a consumer should treat them the
 same way.
 
-Report a vulnerability privately as described in [SECURITY.md](SECURITY.md).
+Report a vulnerability privately as described in [SECURITY.md](https://github.com/deckflow/deckprobe/blob/main/packages/mcp/SECURITY.md).
 
 ## How it works
 
@@ -228,7 +232,7 @@ transport and carries nothing else.
 
 ## MCP server or agent skill?
 
-DeckProbe also ships an [Agent Skill](https://github.com/deckflow/deckprobe#use-from-a-coding-agent)
+DeckProbe also ships an [Agent Skill](https://github.com/deckflow/deckprobe/tree/main/skills/deckprobe)
 that teaches a shell-capable agent to use the CLI directly. Both teach the same
 vocabulary. Use the skill when the agent has a shell and you want the CLI's full
 surface; use this server when it does not, or when you want typed arguments
@@ -237,15 +241,16 @@ validated before the engine ever runs.
 ## Development
 
 ```sh
-npm install
+cd packages/mcp   # from the deckflow/deckprobe repository root
+npm ci
 npm test          # typecheck, lint, build, and the full suite
 npm run test:watch
 ```
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). The design
+Contributions are welcome — see [CONTRIBUTING.md](https://github.com/deckflow/deckprobe/blob/main/packages/mcp/CONTRIBUTING.md). The design
 rationale, including the alternatives that were rejected, is in
-[docs/rfc.md](docs/rfc.md).
+[docs/rfc.md](https://github.com/deckflow/deckprobe/blob/main/packages/mcp/docs/rfc.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/deckflow/deckprobe/blob/main/packages/mcp/LICENSE).

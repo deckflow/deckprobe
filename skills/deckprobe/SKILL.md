@@ -28,6 +28,10 @@ Reach for it when a task needs facts **about** a document — how many slides, i
 have macros, is it corrupt, is this really a `.pptx` — rather than the text inside it. It is safe on
 untrusted input: nothing is rendered, no macro runs, no external reference is followed.
 
+This skill uses the CLI. A client with only MCP access can use the
+[local MCP server](https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install)
+and check `list_targets` against its own engine before calling `probe`.
+
 ## 1. Make sure it runs
 
 `npx skills add` installs this document only, not the binary. Check first:

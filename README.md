@@ -16,7 +16,7 @@ Ask for the facts you need. Get structured JSON with confidence, evidence, and m
 
 Inspect PDF, Office and iWork files locally. Ask for a count, metadata or encryption status and get a JSON report. For document content, see [DeckOps](https://github.com/deckflow/deckops). For page images, see [DeckRender](https://github.com/deckflow/deckrender).
 
-[Task skills](skills/README.md) · [Local MCP](https://github.com/deckflow/deckprobe-mcp-server#install) · [Browser demo](https://deckflow.github.io/deckprobe/) · [Releases](https://github.com/deckflow/deckprobe/releases) · [Issues](https://github.com/deckflow/deckprobe/issues)
+[Task skills](skills/README.md) · [Local MCP](https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install) · [Browser demo](https://deckflow.github.io/deckprobe/) · [Releases](https://github.com/deckflow/deckprobe/releases) · [Issues](https://github.com/deckflow/deckprobe/issues)
 
 DeckProbe is the probing engine of the DeckFlow Runtime. It performs low-cost
 preflight inspection and returns structured evidence that callers can use before
@@ -250,28 +250,34 @@ agent/directory table and the overwrite policy.
 
 ## MCP server
 
-An agent with no shell — Claude Desktop, an IDE chat pane, a hosted agent —
-reaches DeckProbe through
-[deckprobe-mcp-server](https://github.com/deckflow/deckprobe-mcp-server), which
-serves this engine over [MCP](https://modelcontextprotocol.io) as four typed
-tools: `probe`, `probe_batch`, `list_formats`, and `list_targets`.
+Use [`@deckprobe/mcp`](packages/mcp/README.md#install) to inspect local files
+through stdio from an MCP client. It requires Node.js 20 or newer. The first
+npm download needs a network connection. Documents stay on the local machine.
 
-```sh
-claude mcp add deckprobe -- npx -y @deckprobe/mcp
+For clients that read `mcpServers`, replace the example directory with the
+absolute path to a folder the agent may read. Without `DECKPROBE_MCP_ROOTS`,
+the server can read any file accessible to its process.
+
+```json
+{
+  "mcpServers": {
+    "deckprobe": {
+      "command": "npx",
+      "args": ["-y", "@deckprobe/mcp"],
+      "env": { "DECKPROBE_MCP_ROOTS": "/absolute/path/to/project" }
+    }
+  }
+}
 ```
 
-```jsonc
-// Claude Desktop, Cursor, VS Code, Zed — any client reading mcpServers
-{ "deckprobe": { "command": "npx", "args": ["-y", "@deckprobe/mcp"] } }
-```
+For Claude Code, run `claude mcp add deckprobe -- npx -y @deckprobe/mcp` and
+[configure the allowed directories](packages/mcp/README.md#configuration).
 
-It spawns the same native binary this repository ships, returns schema-v2
-reports unmodified, and validates tool arguments before the engine runs. It is
-listed in the MCP Registry as `io.github.deckflow/deckprobe`.
-
-The skill and the MCP server teach the same vocabulary. Use the skill when the
-agent has a shell and you want the CLI's complete surface; use the MCP server
-when it does not.
+Check `tools/list` for `probe`, `probe_batch`, `list_formats` and `list_targets`.
+Call `list_targets` with `{"format":"pptx"}` before inspecting a presentation.
+The server pins its own engine and ships independently of the CLI. Its MCP
+Registry identifier is `io.github.deckflow/deckprobe`. Agents with shell access
+can also use the [CLI skill](skills/deckprobe/SKILL.md).
 
 ## npm package
 
@@ -626,5 +632,6 @@ Contributions are welcome—read [CONTRIBUTING.md](CONTRIBUTING.md). Treat every
 ## License
 
 DeckProbe is available under the [Apache License 2.0](LICENSE).
+The MCP server in `packages/mcp/` retains its [MIT license](packages/mcp/LICENSE).
 See [NOTICE](NOTICE) for copyright attribution. Third-party components retain
 their own licenses.

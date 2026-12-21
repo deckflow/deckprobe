@@ -18,4 +18,4 @@ npx skills add deckflow/deckprobe --skill deckprobe-count-slides
 
 Use `--skill deckprobe` for the general skill, or copy the selected directory into your host's skills folder. The built-in `deckprobe install --skills` command installs the bundled general skill. Only the initial download needs network access. Probing reads local files and returns JSON on stdout.
 
-Without a shell, use [the stdio MCP server](https://github.com/deckflow/deckprobe-mcp-server#install). Restrict accessible paths with `DECKPROBE_MCP_ROOTS`. Check available targets before interpreting a missing field. [Report an issue](https://github.com/deckflow/deckprobe/issues)
+For MCP clients, use [the local `@deckprobe/mcp` server](https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install). Restrict accessible paths with `DECKPROBE_MCP_ROOTS`. Check available targets before interpreting a missing field. [Report an issue](https://github.com/deckflow/deckprobe/issues)

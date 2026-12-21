@@ -52,7 +52,8 @@ To help us triage efficiently, please provide:
 This policy covers:
 - All official DeckProbe crates (`deckprobe-*`) published under the `deckflow` organization
 - The DeckProbe CLI tool
-- The Browser SDK (`@deckprobe/js`)
+- The JavaScript SDK in `deckprobe`
+- The local [MCP server](packages/mcp/SECURITY.md) (`@deckprobe/mcp`)
 - Official Docker images and distribution packages
 
 Out of scope:

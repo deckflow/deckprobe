@@ -6,15 +6,9 @@ resolved, and no network connection is opened.
 
 ## Reporting a vulnerability
 
-Report suspected vulnerabilities privately through GitHub Security Advisories.
-
-- A flaw in this server — path handling, the allow-list, the deadline, argument
-  construction, result mapping — goes to `deckflow/deckprobe-mcp-server`.
-- A flaw in document parsing itself goes to `deckflow/deckprobe`, which owns the
-  engine.
-
-If you are not sure which, report it to `deckflow/deckprobe-mcp-server` and it
-will be routed.
+Report server and engine vulnerabilities privately through
+[DeckProbe security advisories](https://github.com/deckflow/deckprobe/security/advisories/new).
+Include the MCP and engine versions and follow the [project security policy](../../SECURITY.md).
 
 Do not open a public issue containing exploit documents, private files,
 passwords, or customer data.

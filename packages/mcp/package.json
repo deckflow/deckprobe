@@ -6,13 +6,14 @@
   "type": "module",
   "license": "MIT",
   "author": "DeckFlow",
-  "homepage": "https://github.com/deckflow/deckprobe-mcp-server#install",
+  "homepage": "https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/deckflow/deckprobe-mcp-server.git"
+    "url": "git+https://github.com/deckflow/deckprobe.git",
+    "directory": "packages/mcp"
   },
   "bugs": {
-    "url": "https://github.com/deckflow/deckprobe-mcp-server/issues"
+    "url": "https://github.com/deckflow/deckprobe/issues"
   },
   "keywords": [
     "deckprobe",

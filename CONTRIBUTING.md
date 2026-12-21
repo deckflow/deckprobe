@@ -6,7 +6,9 @@ snapshots here; every promoted iteration has already passed the maintainers'
 correctness and performance gate. Public contributors use normal branches and
 pull requests in this repository.
 
-Before opening a pull request, run:
+## Engine, CLI and JavaScript SDK
+
+For changes to the engine, CLI or JavaScript SDK, run the following checks.
 
 ```sh
 cargo fmt --all -- --check
@@ -22,8 +24,26 @@ bounded read, decompression, and archive-entry budgets.
 Never commit document samples or customer content, absolute local paths, build
 outputs, passwords, or tokens.
 
+## MCP server
+
+For MCP-only changes, use Node.js 20 or later and run these checks from the
+repository root. They use the engine installed from the MCP lockfile.
+
+```sh
+cd packages/mcp
+npm ci
+npm test
+npm pack --dry-run --ignore-scripts
+```
+
+See the [MCP contribution guide](packages/mcp/CONTRIBUTING.md) for tool
+contracts and release steps. The server uses its own `mcp-v*` tags. Keep the
+`!mcp-v*` exclusion in the product release workflow when regenerating it.
+
 ## License
 
+Contributions to `packages/mcp/` are covered by its [MIT license](packages/mcp/LICENSE).
+
 Unless you explicitly state otherwise, contributions intentionally submitted
-for inclusion in DeckProbe are licensed under the [Apache License 2.0](LICENSE),
+for inclusion elsewhere in DeckProbe are licensed under the [Apache License 2.0](LICENSE),
 as described in Section 5 of that license.

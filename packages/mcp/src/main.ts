@@ -34,7 +34,7 @@ Environment:
   DECKPROBE_MCP_MAX_BATCH        Paths per probe_batch call (default: ${DEFAULT_MAX_BATCH})
 
 Tools: probe, probe_batch, list_formats, list_targets
-Docs:  https://github.com/deckflow/deckprobe-mcp-server`;
+Docs:  https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install`;
 
 /** stdout carries the MCP transport, so everything the operator sees goes to stderr. */
 function log(message: string): void {
