@@ -1,6 +1,6 @@
 {
   "name": "deckprobe",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "description": "Inspect PDF, Office and iWork files locally. Get page counts, metadata and macro indicators as JSON with a CLI or WebAssembly SDK.",
   "type": "module",
   "license": "Apache-2.0",
@@ -69,13 +69,13 @@
     "test:slide-objects": "node ./scripts/slide-objects-smoke.mjs"
   },
   "optionalDependencies": {
-    "@deckflow/deckprobe-darwin-arm64": "2.9.0",
-    "@deckflow/deckprobe-darwin-x64": "2.9.0",
-    "@deckflow/deckprobe-linux-arm64-gnu": "2.9.0",
-    "@deckflow/deckprobe-linux-arm64-musl": "2.9.0",
-    "@deckflow/deckprobe-linux-x64-gnu": "2.9.0",
-    "@deckflow/deckprobe-linux-x64-musl": "2.9.0",
-    "@deckflow/deckprobe-win32-x64-msvc": "2.9.0"
+    "@deckflow/deckprobe-darwin-arm64": "2.9.1",
+    "@deckflow/deckprobe-darwin-x64": "2.9.1",
+    "@deckflow/deckprobe-linux-arm64-gnu": "2.9.1",
+    "@deckflow/deckprobe-linux-arm64-musl": "2.9.1",
+    "@deckflow/deckprobe-linux-x64-gnu": "2.9.1",
+    "@deckflow/deckprobe-linux-x64-musl": "2.9.1",
+    "@deckflow/deckprobe-win32-x64-msvc": "2.9.1"
   },
   "devDependencies": {
     "@types/node": "24.10.1",

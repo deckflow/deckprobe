@@ -14,6 +14,15 @@ const allowed = new Set(Object.entries(manifest.optionalDependencies ?? {}).map(
 }));
 assert.equal(allowed.size, 7, 'Expected seven native platform packages');
 try {
+  // Before publication npm ci needs the seven optional entries, but their
+  // tarball URLs and integrity hashes do not exist yet. npm install can reuse
+  // an incomplete entry unchanged, so force resolution after publication.
+  const pending = JSON.parse(original);
+  for (const key of allowed) {
+    const entry = pending.packages[key];
+    if (!entry?.resolved || !entry.integrity) delete pending.packages[key];
+  }
+  writeFileSync('package-lock.json', JSON.stringify(pending, null, 2) + '\n');
   execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', [
     'install', '--package-lock-only', '--ignore-scripts', '--registry=https://registry.npmjs.org',
   ], { stdio: 'inherit' });
