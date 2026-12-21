@@ -1,10 +1,10 @@
 {
   "name": "deckprobe",
   "version": "2.9.0",
-  "description": "DeckProbe for JavaScript: the deckprobe command line tool and an SDK for Node and the browser that probe PDF, Microsoft Office, and Apple iWork documents locally",
+  "description": "Inspect PDF, Office and iWork files locally. Get page counts, metadata and macro indicators as JSON with a CLI or WebAssembly SDK.",
   "type": "module",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/deckflow/deckprobe/tree/main/packages/deckprobe-js#readme",
+  "homepage": "https://github.com/deckflow/deckprobe/tree/main/packages/deckprobe-js#node-api",
   "bugs": {
     "url": "https://github.com/deckflow/deckprobe/issues"
   },
@@ -92,5 +92,16 @@
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "keywords": [
+    "deckprobe",
+    "deckflow",
+    "cli",
+    "wasm",
+    "pdf",
+    "office",
+    "iwork",
+    "document-metadata",
+    "preflight"
+  ]
 }

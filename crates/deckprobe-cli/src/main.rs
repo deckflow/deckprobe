@@ -23,7 +23,7 @@ mod install;
     name = "deckprobe",
     version,
     about = "Inspect PDF, Microsoft Office, and Apple iWork documents with bounded probes",
-    long_about = "Inspect PDF, Microsoft Office, and modern Apple iWork documents with bounded, target-driven probes.\n\nDeckProbe 2.2 sends local files, stdin bytes, and JSONL inputs through the same source-independent engine. It routes by the supplied filename extension, verifies that the container and internal document type agree, reads only the paths needed for the requested targets, and writes schema-v2 JSON reports to standard output.",
+    long_about = "Inspect PDF, Microsoft Office, and modern Apple iWork documents with bounded, target-driven probes.\n\nDeckProbe sends local files, stdin bytes, and JSONL inputs through the same source-independent engine. It routes by the supplied filename extension, verifies that the container and internal document type agree, reads only the paths needed for the requested targets, and writes schema-v2 JSON reports to standard output.",
     override_usage = "deckprobe [OPTIONS] <INPUT>\n       deckprobe --jsonl [OPTIONS]\n       deckprobe <COMMAND> [OPTIONS]",
     subcommand_help_heading = "Commands",
     subcommand_value_name = "COMMAND",
@@ -191,6 +191,10 @@ struct Cli {
     /// Exit non-zero when any requested target is unresolved.
     #[arg(short = 's', long, help_heading = "Output and execution")]
     strict: bool,
+
+    /// Request the default JSON report explicitly for automation.
+    #[arg(long, global = true, help_heading = "Output and execution")]
+    json: bool,
 
     /// Pretty-print JSON output from probes and discovery commands.
     #[arg(
