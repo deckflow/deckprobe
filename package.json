@@ -1,12 +1,12 @@
 {
   "name": "@deckprobe/mcp",
   "version": "0.1.2",
-  "description": "MCP server for DeckProbe: inspect PDF, Microsoft Office, and Apple iWork documents without rendering them",
+  "description": "Local MCP server for checking page counts, metadata, encryption and macro indicators in PDF, Office and iWork files without rendering.",
   "mcpName": "io.github.deckflow/deckprobe",
   "type": "module",
   "license": "MIT",
   "author": "DeckFlow",
-  "homepage": "https://github.com/deckflow/deckprobe-mcp-server#readme",
+  "homepage": "https://github.com/deckflow/deckprobe-mcp-server#install",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/deckflow/deckprobe-mcp-server.git"
@@ -15,15 +15,19 @@
     "url": "https://github.com/deckflow/deckprobe-mcp-server/issues"
   },
   "keywords": [
-    "mcp",
-    "modelcontextprotocol",
     "deckprobe",
+    "mcp",
+    "model-context-protocol",
+    "stdio",
     "pdf",
+    "office",
+    "iwork",
+    "document-metadata",
+    "modelcontextprotocol",
     "docx",
     "xlsx",
     "pptx",
     "keynote",
-    "document-metadata",
     "ffprobe"
   ],
   "bin": {

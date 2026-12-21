@@ -12,6 +12,12 @@
 
 </div>
 
+Use [DeckProbe](https://github.com/deckflow/deckprobe) through a local stdio connection. The first npm download needs network access and Node.js 20+. File inspection stays on this machine. Set `DECKPROBE_MCP_ROOTS` to the directory the agent may read.
+
+[CLI and JavaScript](https://github.com/deckflow/deckprobe#quickstart) · [Task skills](https://github.com/deckflow/deckprobe/tree/main/skills) · [npm releases](https://www.npmjs.com/package/@deckprobe/mcp?activeTab=versions) · [Issues](https://github.com/deckflow/deckprobe-mcp-server/issues)
+
+The server and CLI have independent releases. Server 0.1.2 pins the 2.8.0 engine. Query `list_formats` and `list_targets` on your server before using a target from newer CLI documentation.
+
 An [MCP](https://modelcontextprotocol.io) server that exposes
 [DeckProbe](https://github.com/deckflow/deckprobe) — `ffprobe` for documents — as
 four typed tools. Ask for page counts, slide counts, metadata, encryption and
@@ -34,8 +40,9 @@ network connection is opened. It is safe to point at untrusted files.
 
 ## Install
 
-Nothing to install ahead of time — `npx` fetches the server and the engine
-together.
+After connecting, use `tools/list` to verify `probe`, `probe_batch`, `list_formats` and `list_targets`. Call `list_targets` with `{"format":"pptx"}` for a check that needs no file. For a real count, try the sample above with an absolute path inside the allowed directory. On access errors, check the file and allowed roots before retrying.
+
+Use `npx -y @deckprobe/mcp` to start the server with its matching engine.
 
 **Claude Code**
 

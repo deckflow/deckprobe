@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { loadConfig } from "../src/config.js";
@@ -124,8 +125,14 @@ describe("native engine", () => {
   });
 
   it("stops a probe that outruns the server deadline", async () => {
-    const fast = await engine({ DECKPROBE_MCP_TIMEOUT_MS: "1" });
-    await expect(fast.probe(XLSX_BASIC, { targets: ["@all"] })).rejects.toMatchObject({
+    // A small XLSX can finish before a one-millisecond timer fires on CI.
+    // Exercise the real subprocess deadline against a predictable slow input.
+    const slow = await engine({
+      DECKPROBE_MCP_BIN: process.execPath,
+      DECKPROBE_MCP_TIMEOUT_MS: "200",
+    });
+    const fixture = fileURLToPath(new URL("./fixtures/slow-engine.cjs", import.meta.url));
+    await expect(slow.probe(fixture, {})).rejects.toMatchObject({
       code: "MCP_TIMEOUT",
     });
   });

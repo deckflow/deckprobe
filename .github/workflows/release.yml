@@ -57,12 +57,16 @@ jobs:
         run: |
           name="$(node -p "require('./package.json').name")"
           version="$(node -p "require('./package.json').version")"
-          if npm view "$name@$version" version >/dev/null 2>&1; then
+          status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$version")
+          if [[ "$status" == 200 ]]; then
             echo "already=true" >> "$GITHUB_OUTPUT"
             echo "$name@$version is already on npm — skipping publish."
-          else
+          elif [[ "$status" == 404 ]]; then
             echo "already=false" >> "$GITHUB_OUTPUT"
             echo "$name@$version is not on npm yet."
+          else
+            echo "::error::Registry check failed ($status)"
+            exit 1
           fi
 
       # The package's trusted publisher on npmjs.com names this repository,
