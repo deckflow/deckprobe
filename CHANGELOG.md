@@ -4,6 +4,17 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-21
+
+### Added
+
+- The CLI accepts an explicit `--json` flag for automation. JSON remains the default output.
+- The [slide count skill](skills/deckprobe-count-slides/SKILL.md) walks agents through local inspection and verification.
+
+### Changed
+
+- Updated npm descriptions and installation guidance for `deckprobe` and its seven native platform packages. The CLI and WebAssembly SDK still ship together.
+
 ## [2.9.0] - 2026-12-16
 
 ### Added
