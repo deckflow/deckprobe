@@ -49,30 +49,33 @@ jobs:
           # The Vite consumer smoke test drives Vite 7, which needs >= 20.19.
           node-version: 20.19
           cache: npm
-          cache-dependency-path: packages/deckprobe-js/package-lock.json
-      - name: Install JavaScript dependencies
-        working-directory: packages/deckprobe-js
-        run: npm ci
+          cache-dependency-path: |
+            packages/cli/package-lock.json
+            packages/sdk/js/package-lock.json
+      - name: Install both locked packages
+        run: |
+          npm ci --prefix packages/sdk/js
+          npm ci --prefix packages/cli
       - name: Build WASM and TypeScript package
-        working-directory: packages/deckprobe-js
+        working-directory: packages/cli
         run: npm run build
       - name: Build the native CLI the launcher wraps
         run: cargo build --locked --release -p deckprobe
       - name: Install Chromium
-        working-directory: packages/deckprobe-js
+        working-directory: packages/sdk/js
         run: npx playwright install --with-deps chromium
       # test:public omits test:node, test:bounded and the fixture comparisons
       # in test:cli, which read tests/fixtures/local. That tree is private and
       # promote-release.sh removes it from this repository, so `npm test` can
       # never pass here. Those suites still run against the development tree,
       # where the fixtures exist.
-      - name: Run contract, bundler, and CLI parity tests
-        working-directory: packages/deckprobe-js
-        run: npm run test:public
-      # Only what deckprobe installs for consumers; dev tooling is not shipped.
-      - name: Audit published dependencies
-        working-directory: packages/deckprobe-js
-        run: npm audit --omit=dev --audit-level=high
-      - name: Verify package contents
-        working-directory: packages/deckprobe-js
-        run: npm pack --dry-run --json
+      - name: Run contract, bundler, CLI and compatibility tests
+        run: |
+          npm --prefix packages/sdk/js run test:public
+          npm --prefix packages/cli run test:public
+          node packages/cli/scripts/test-consumers.mjs
+      - name: Audit runtime dependencies and inspect both archives
+        run: |
+          for package in packages/cli packages/sdk/js; do
+            (cd "$package" && npm audit --omit=dev --audit-level=high && npm pack --dry-run --json)
+          done

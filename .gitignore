@@ -1,9 +1,13 @@
 /target/
 *.profraw
 .DS_Store
-packages/deckprobe-js/node_modules/
-packages/deckprobe-js/dist/
-packages/deckprobe-js/wasm/
-packages/deckprobe-js/npm/
+packages/cli/node_modules/
+packages/cli/dist/
+packages/cli/wasm/
+packages/cli/npm/
 # npm pack output (scripts/publish.sh packs inside release/packages/*).
 *.tgz
+packages/sdk/js/node_modules/
+packages/sdk/js/dist/
+packages/sdk/js/wasm/
+packages/sdk/js/bin/platforms.js

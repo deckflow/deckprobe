@@ -4,8 +4,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const packageDirectory = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const repositoryRoot = resolve(packageDirectory, "../..");
+const cliDirectory = fileURLToPath(new URL("..", import.meta.url));
+const sdkOnly = process.argv.includes("--sdk");
+const packageDirectory = sdkOnly ? resolve(cliDirectory, "../sdk/js") : cliDirectory;
+const repositoryRoot = resolve(cliDirectory, "../..");
 const output = execFileSync(
   "npm",
   ["pack", "--dry-run", "--json", "--ignore-scripts"],
@@ -20,7 +22,11 @@ const files = new Map(
 const required = [
   "LICENSE",
   "NOTICE",
-  "bin/deckprobe.js",
+  "README.md",
+  "dist/index.d.ts",
+  "dist/worker.js",
+  "dist/worker-runtime.js",
+  ...(sdkOnly ? [] : ["bin/deckprobe.js"]),
   "dist/index.js",
   "dist/index.node.js",
   "dist/node-runner.js",
@@ -42,9 +48,20 @@ for (const path of files.keys()) {
   assert.ok(!path.startsWith("src/"), `packed tarball contains TypeScript source ${path}`);
 }
 
-// One package, one command.
+// Only the CLI package exposes a command.
 const manifest = JSON.parse(readFileSync(resolve(packageDirectory, "package.json"), "utf8"));
-assert.deepEqual(manifest.bin, { deckprobe: "./bin/deckprobe.js" }, "deckprobe must expose exactly one command");
+assert.equal(packed.name, sdkOnly ? "@deckprobe/sdk" : "deckprobe");
+if (sdkOnly) {
+  assert.equal(manifest.bin, undefined);
+  assert.equal(files.has("bin/deckprobe.js"), false);
+} else {
+  assert.deepEqual(manifest.bin, { deckprobe: "./bin/deckprobe.js" });
+  for (const path of files.keys()) {
+    if (!/^(dist|wasm)\//.test(path) && path !== "bin/platforms.js") continue;
+    assert.deepEqual(readFileSync(resolve(cliDirectory, path)),
+      readFileSync(resolve(cliDirectory, "../sdk/js", path)), path);
+  }
+}
 
 // Keep the standalone package's notices identical to the repository originals.
 for (const path of ["LICENSE", "NOTICE"]) {

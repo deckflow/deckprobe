@@ -339,7 +339,7 @@ packages/mcp/
 | Language | TypeScript, strict | – |
 | MCP SDK | `@modelcontextprotocol/server` v2 (stable line, 2026-07-28 spec) + `zod` v4 | Current stable SDK; zod is its native schema path |
 | Engine | `deckprobe` `2.8.0` (regular dependency) | Pins the binary; lockfile makes behavior reproducible |
-| Build | plain `tsc` | No bundling needed for a Node bin; mirrors deckprobe-js |
+| Build | plain `tsc` | No bundling needed for a Node bin; mirrors the JavaScript SDK |
 | Lint/format | Biome | One dev dependency for both |
 | Tests | Vitest + `@modelcontextprotocol/client` | InMemory transport keeps tool tests fast; one e2e over real stdio |
 

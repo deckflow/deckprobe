@@ -21,7 +21,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const packageDirectory = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const repositoryRoot = resolve(packageDirectory, "../..");
+const repositoryRoot = resolve(packageDirectory, "../../..");
 const fixtures = join(repositoryRoot, "tests/fixtures/local");
 const nativeBinary = join(repositoryRoot, "target/release/deckprobe");
 const expectedVersion = JSON.parse(
@@ -42,21 +42,22 @@ try {
     .findLast((line) => line.endsWith(".tgz"));
   assert.ok(tarball, "npm pack did not report a tarball");
   execFileSync("tar", ["-xzf", join(workspace, tarball), "-C", workspace]);
-  execFileSync("mv", [join(workspace, "package"), join(modules, "deckprobe")]);
+  mkdirSync(join(modules, "@deckprobe"), { recursive: true });
+  execFileSync("mv", [join(workspace, "package"), join(modules, "@deckprobe/sdk")]);
 
   const entry = join(workspace, "consumer.mjs");
   const require = createRequire(join(workspace, "index.js"));
 
   // The "node" condition must win here, and the browser build must stay
   // reachable so a bundler still gets the fetch-based entry.
-  const resolved = require.resolve("deckprobe");
+  const resolved = require.resolve("@deckprobe/sdk");
   assert.match(
     resolved,
     /index\.node\.js$/,
     `Node resolved ${resolved} instead of the node entry point`,
   );
   assert.ok(
-    existsSync(join(modules, "deckprobe", "dist", "index.js")),
+    existsSync(join(modules, "@deckprobe/sdk", "dist", "index.js")),
     "the browser entry point is missing from the tarball",
   );
 
@@ -81,7 +82,7 @@ import {
   schema,
   targets,
   version,
-} from "deckprobe";
+} from "@deckprobe/sdk";
 
 const documents = ${JSON.stringify(documents.map((name) => join(fixtures, name)))};
 const pdf = ${JSON.stringify(join(fixtures, "pdf-metadata.pdf"))};

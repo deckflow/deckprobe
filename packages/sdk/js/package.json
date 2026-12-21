@@ -1,17 +1,17 @@
 {
-  "name": "deckprobe",
+  "name": "@deckprobe/sdk",
   "version": "2.9.1",
-  "description": "Inspect PDF, Office and iWork files locally. Get page counts, metadata and macro indicators as JSON with a CLI or WebAssembly SDK.",
+  "description": "Inspect PDF, Office and iWork files locally in Node.js or the browser with TypeScript types, WebAssembly and a Web Worker.",
   "type": "module",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/deckflow/deckprobe/tree/main/packages/deckprobe-js#node-api",
+  "homepage": "https://github.com/deckflow/deckprobe/tree/main/packages/sdk/js#node-api",
   "bugs": {
     "url": "https://github.com/deckflow/deckprobe/issues"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/deckflow/deckprobe.git",
-    "directory": "packages/deckprobe-js"
+    "directory": "packages/sdk/js"
   },
   "exports": {
     ".": {
@@ -31,11 +31,8 @@
     "./wasm": "./wasm/deckprobe_wasm_bg.wasm",
     "./package.json": "./package.json"
   },
-  "bin": {
-    "deckprobe": "./bin/deckprobe.js"
-  },
   "files": [
-    "bin",
+    "bin/platforms.js",
     "dist",
     "wasm",
     "README.md",
@@ -48,24 +45,21 @@
   ],
   "scripts": {
     "clean": "rm -rf dist wasm/deckprobe_wasm.js wasm/deckprobe_wasm_bg.wasm wasm/package.json",
-    "build:wasm": "wasm-pack build ../../crates/deckprobe-wasm --target web --release --out-dir ../../packages/deckprobe-js/wasm --out-name deckprobe_wasm --no-pack --no-opt && rm -f ../../packages/deckprobe-js/wasm/.gitignore",
-    "build:ts": "tsc -p tsconfig.json",
+    "build:wasm": "wasm-pack build ../../../crates/deckprobe-wasm --target web --release --out-dir ../../packages/sdk/js/wasm --out-name deckprobe_wasm --no-pack --no-opt && rm -f wasm/.gitignore",
+    "build:ts": "node scripts/prepare-platforms.mjs && tsc -p tsconfig.json",
     "build": "npm run clean && npm run build:wasm && npm run build:ts",
-    "check": "tsc -p tsconfig.json --noEmit",
-    "check:version": "node ./scripts/check-version.mjs",
+    "check": "node scripts/prepare-platforms.mjs && tsc -p tsconfig.json --noEmit",
+    "check:version": "node ../../cli/scripts/check-version.mjs",
     "check:wasm": "node ./scripts/check-wasm.mjs",
-    "check:pack": "node ./scripts/check-pack.mjs",
-    "test": "npm run check && npm run check:version && npm run check:wasm && npm run check:pack && npm run test:iwork && npm run test:browser && npm run test:vite && npm run test:node && npm run test:slide-objects && npm run test:cli && npm run test:bounded",
-    "test:public": "npm run check && npm run check:version && npm run check:wasm && npm run check:pack && npm run test:iwork && npm run test:browser && npm run test:vite && npm run test:slide-objects && npm run test:cli:public",
+    "check:pack": "node ../../cli/scripts/check-pack.mjs --sdk",
+    "test": "npm run check && npm run check:version && npm run check:wasm && npm run check:pack && npm run test:iwork && npm run test:browser && npm run test:vite && npm run test:node && npm run test:slide-objects && npm run test:bounded",
+    "test:public": "npm run check && npm run check:version && npm run check:wasm && npm run check:pack && npm run test:iwork && npm run test:browser && npm run test:vite && npm run test:slide-objects",
     "test:iwork": "node ./scripts/iwork-smoke.mjs",
     "test:browser": "node ./scripts/browser-smoke.mjs",
     "test:vite": "node ./scripts/vite-smoke.mjs",
     "test:node": "node ./scripts/node-smoke.mjs",
-    "prepublishOnly": "npm run build && npm test",
+    "prepublishOnly": "npm run build && npm run test:public",
     "test:bounded": "node ./scripts/bounded-smoke.mjs",
-    "test:cli": "node ./scripts/cli-smoke.mjs",
-    "test:cli:public": "node ./scripts/cli-smoke.mjs --public",
-    "build:platforms": "node ./scripts/build-platform-packages.mjs",
     "test:slide-objects": "node ./scripts/slide-objects-smoke.mjs"
   },
   "optionalDependencies": {
@@ -96,12 +90,14 @@
   "keywords": [
     "deckprobe",
     "deckflow",
-    "cli",
     "wasm",
     "pdf",
     "office",
     "iwork",
     "document-metadata",
-    "preflight"
+    "preflight",
+    "sdk",
+    "typescript",
+    "web-worker"
   ]
 }

@@ -7,13 +7,13 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { currentPlatform, packageName, binaryName } from "../bin/platforms.js";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
-const pkg = join(root, "packages/deckprobe-js");
+const root = fileURLToPath(new URL("../../../../", import.meta.url));
+const pkg = join(root, "packages/sdk/js");
 const expectedVersion = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).version;
 const temp = mkdtempSync(join(tmpdir(), "deckprobe-bounded-"));
 try {
   // A real package layout exercises Worker-relative assets and optional native resolution.
-  const installed = join(temp, "node_modules/deckprobe");
+  const installed = join(temp, "node_modules/@deckprobe/sdk");
   mkdirSync(installed, { recursive: true });
   for (const name of ["dist", "wasm", "bin", "package.json"]) cpSync(join(pkg, name), join(installed, name), { recursive: true });
   const { probeFile, version } = await import(pathToFileURL(join(installed, "dist/index.node.js")));

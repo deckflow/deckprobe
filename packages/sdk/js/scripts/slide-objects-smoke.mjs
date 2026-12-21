@@ -18,7 +18,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const packageDirectory = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const repositoryRoot = resolve(packageDirectory, "../..");
+const repositoryRoot = resolve(packageDirectory, "../../..");
 const nativeBinary = join(repositoryRoot, "target/release/deckprobe");
 assert.ok(existsSync(nativeBinary), `missing ${nativeBinary}. Run: cargo build --locked --release -p deckprobe`);
 

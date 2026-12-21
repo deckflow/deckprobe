@@ -2,7 +2,7 @@
 
 [Open the demo](https://deckflow.github.io/deckprobe/) and choose the sample
 presentation. Check that the report shows four slides. To inspect your own
-PDF, Office or iWork file, drop it onto the page. The [DeckProbe SDK](../packages/deckprobe-js/)
+PDF, Office or iWork file, drop it onto the page. The [DeckProbe SDK](../packages/sdk/js/)
 runs WebAssembly locally in the browser. Document bytes stay in the tab.
 
 [Source and CLI](../README.md) · [npm](https://www.npmjs.com/package/deckprobe) · [Issues](https://github.com/deckflow/deckprobe/issues)
