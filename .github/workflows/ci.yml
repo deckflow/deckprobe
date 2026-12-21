@@ -28,6 +28,14 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+      - name: Verify JSON output and the agent task index
+        shell: bash
+        run: |
+          cargo run --quiet --locked -p deckprobe -- --json targets pptx > targets.json
+          grep -q 'slide_count' targets.json
+          grep -q 'deckprobe-count-slides/SKILL.md' skills/README.md
+          grep -q '^name: deckprobe-count-slides$' skills/deckprobe-count-slides/SKILL.md
+
   js-package:
     name: npm package (deckprobe CLI and SDK)
     runs-on: ubuntu-latest

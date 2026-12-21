@@ -291,7 +291,7 @@ jobs:
     name: Publish CLI platform packages to npm
     needs:
       - host
-    if: ${{ always() && needs.host.result == 'success' }}
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && always() && needs.host.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -339,8 +339,6 @@ jobs:
       - name: Publish platform packages
         working-directory: packages/deckprobe-js
         shell: bash
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           package_version="$(node -p "require('./package.json').version")"
           publish_tag=latest
@@ -351,7 +349,12 @@ jobs:
             name="$(node -p "require('./${directory}package.json').name")"
             # Publishing eight packages multiplies the failure surface, so make
             # a rerun after a partial failure safe instead of fatal.
-            if npm view "$name@$package_version" version >/dev/null 2>&1; then
+            status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$package_version")
+            if [[ "$status" != 200 && "$status" != 404 ]]; then
+              echo "::error::Registry lookup failed for $name ($status)"
+              exit 1
+            fi
+            if [[ "$status" == 200 ]]; then
               echo "$name@$package_version is already published; skipping"
               continue
             fi
@@ -388,7 +391,7 @@ jobs:
       # dependencies. Publishing it first would ship a version whose CLI cannot
       # resolve a binary until the rest land.
       - publish-npm-platforms
-    if: ${{ always() && needs.host.result == 'success' && needs.publish-npm-platforms.result == 'success' }}
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && always() && needs.host.result == 'success' && needs.publish-npm-platforms.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -438,8 +441,6 @@ jobs:
       - name: Publish deckprobe
         working-directory: packages/deckprobe-js
         shell: bash
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           package_version="$(node -p "require('./package.json').version")"
           publish_tag=latest
@@ -447,7 +448,12 @@ jobs:
             publish_tag=next
           fi
           # A rerun after a later job failed must not fail here.
-          if npm view "deckprobe@$package_version" version >/dev/null 2>&1; then
+          status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/deckprobe/$package_version")
+          if [[ "$status" != 200 && "$status" != 404 ]]; then
+            echo "::error::Registry lookup failed for deckprobe ($status)"
+            exit 1
+          fi
+          if [[ "$status" == 200 ]]; then
             echo "deckprobe@$package_version is already published; skipping"
             exit 0
           fi
@@ -588,7 +594,7 @@ jobs:
     # "host" however must run to completion, no skipping allowed!
     # verify-published gates the announcement so a release cannot report success
     # while the artifact on the public registry is incomplete.
-    if: ${{ always() && needs.host.result == 'success' && needs.publish-npm.result == 'success' && needs.verify-published.result == 'success' }}
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && always() && needs.host.result == 'success' && needs.publish-npm.result == 'success' && needs.verify-published.result == 'success' }}
     runs-on: "ubuntu-22.04"
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

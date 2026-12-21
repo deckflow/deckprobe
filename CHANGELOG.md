@@ -53,8 +53,7 @@ All notable changes to DeckProbe are documented here.
   `deckprobe` command and the Node and browser SDK; the command, exports,
   subpaths (`/worker`, `/wasm`), types, and report schema are unchanged. The
   native binaries keep their `@deckflow/deckprobe-<platform>` package names.
-- `@deckflow/deckprobe` is no longer published; 2.7.0 remains installable for
-  existing lockfiles. Install `deckprobe` and import from `"deckprobe"`.
+- `@deckflow/deckprobe` is no longer published. For clean installs, migrate old lockfile entries to `deckprobe` and import from `"deckprobe"`.
 
 ### Fixed
 

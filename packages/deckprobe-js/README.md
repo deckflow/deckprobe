@@ -1,5 +1,9 @@
 # deckprobe
 
+[Quick start](https://github.com/deckflow/deckprobe#quickstart) · [Agent skills](https://github.com/deckflow/deckprobe/tree/main/skills) · [MCP server](https://github.com/deckflow/deckprobe-mcp-server) · [Issues](https://github.com/deckflow/deckprobe/issues)
+
+Use Node.js 20 or newer. To check a file before a larger job, request specific facts and inspect the confidence and source of each result. Keep optional dependencies enabled for the native CLI. For integration in Node.js or the browser, import the SDK from the same package.
+
 DeckProbe for JavaScript: the `deckprobe` command line tool for Node, and an
 SDK that runs the same Rust engine in WebAssembly in Node and the browser. In
 the browser, documents stay in the browser — the package does not upload files.
@@ -21,6 +25,8 @@ Installing the package puts `deckprobe` on `PATH`, or run it without installing:
 npx -y deckprobe --help
 npx -y deckprobe -t slide_count deck.pptx
 ```
+
+The CLI returns JSON by default. For a resolved count, read `results["powerpoint.slide_count"].value`. Check the process exit code and each target status before continuing. Missing information is not a zero count.
 
 This is the same native binary the standalone installers ship, so every flag,
 help page, JSON report, and exit code matches the

@@ -14,6 +14,10 @@ Ask for the facts you need. Get structured JSON with confidence, evidence, and m
 
 </div>
 
+Inspect PDF, Office and iWork files locally. Ask for a count, metadata or encryption status and get a JSON report. For document content, see [DeckOps](https://github.com/deckflow/deckops). For page images, see [DeckRender](https://github.com/deckflow/deckrender).
+
+[Task skills](skills/README.md) · [Local MCP](https://github.com/deckflow/deckprobe-mcp-server#install) · [Browser demo](https://deckflow.github.io/deckprobe/) · [Releases](https://github.com/deckflow/deckprobe/releases) · [Issues](https://github.com/deckflow/deckprobe/issues)
+
 DeckProbe is the probing engine of the DeckFlow Runtime. It performs low-cost
 preflight inspection and returns structured evidence that callers can use before
 more expensive parsing, OCR, rendering, uploading, or model ingestion.
@@ -79,6 +83,18 @@ PDF library at runtime. The browser SDK runs the same engine locally through
 WebAssembly and does not upload document bytes.
 
 ## Quickstart
+
+Use Node.js 20 or newer to install [deckprobe](https://www.npmjs.com/package/deckprobe). The first command downloads the CLI. Inspection reads your local file without uploading it.
+
+```sh
+npm install -g deckprobe
+deckprobe --version
+deckprobe --help
+deckprobe targets pptx
+deckprobe -t slide_count ./deck.pptx
+```
+
+Replace `./deck.pptx` with your file. JSON is the default. Read `results["powerpoint.slide_count"].value` only when that target is resolved. For a missing file, check the path and the nonzero exit status. See [the task guide](skills/deckprobe-count-slides/SKILL.md) for partial results.
 
 ### Install from source
 
@@ -293,8 +309,7 @@ const report = await probeFile("deck.pptx", { targets: ["@summary"] });
 
 ### Migrating from `@deckflow/deckprobe`
 
-The package was published as `@deckflow/deckprobe` until 2.7.0, which stays
-installable for existing lockfiles. New versions ship only as `deckprobe`.
+Use `deckprobe` for new installs. The old scoped package is unavailable on public npm. Update the dependency and regenerate the affected lockfile entries.
 
 | Before | After |
 |---|---|

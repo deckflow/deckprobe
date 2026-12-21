@@ -92,6 +92,65 @@ function extractBinary(archive, platform) {
   }
 }
 
+const packageCopy = {
+  "@deckflow/deckprobe-darwin-arm64": {
+    "description": "Native deckprobe binary for macOS on Apple silicon. Install deckprobe to select the matching binary automatically.",
+    "keywords": [
+      "deckprobe",
+      "native-binary",
+      "darwin-arm64"
+    ]
+  },
+  "@deckflow/deckprobe-darwin-x64": {
+    "description": "Native deckprobe binary for macOS on Intel. Install deckprobe to select the matching binary automatically.",
+    "keywords": [
+      "deckprobe",
+      "native-binary",
+      "darwin-x64"
+    ]
+  },
+  "@deckflow/deckprobe-linux-arm64-gnu": {
+    "description": "Native deckprobe binary for Linux ARM64 with glibc. Install deckprobe to select the matching binary automatically.",
+    "keywords": [
+      "deckprobe",
+      "native-binary",
+      "linux-arm64-gnu"
+    ]
+  },
+  "@deckflow/deckprobe-linux-arm64-musl": {
+    "description": "Native deckprobe binary for Linux ARM64 with musl. Install deckprobe to select the matching binary automatically.",
+    "keywords": [
+      "deckprobe",
+      "native-binary",
+      "linux-arm64-musl"
+    ]
+  },
+  "@deckflow/deckprobe-linux-x64-gnu": {
+    "description": "Native deckprobe binary for Linux x64 with glibc. Install deckprobe to select the matching binary automatically.",
+    "keywords": [
+      "deckprobe",
+      "native-binary",
+      "linux-x64-gnu"
+    ]
+  },
+  "@deckflow/deckprobe-linux-x64-musl": {
+    "description": "Native deckprobe binary for Linux x64 with musl. Install deckprobe to select the matching binary automatically.",
+    "keywords": [
+      "deckprobe",
+      "native-binary",
+      "linux-x64-musl"
+    ]
+  },
+  "@deckflow/deckprobe-win32-x64-msvc": {
+    "description": "Native deckprobe binary for Windows x64 with MSVC. Install deckprobe to select the matching binary automatically.",
+    "keywords": [
+      "deckprobe",
+      "native-binary",
+      "win32-x64-msvc"
+    ]
+  }
+};
+
 function writePackage(platform, binarySource) {
   const directory = join(outputRoot, platform.suffix);
   rmSync(directory, { force: true, recursive: true });
@@ -107,9 +166,10 @@ function writePackage(platform, binarySource) {
   const platformManifest = {
     name: packageName(platform),
     version: manifest.version,
-    description: `Prebuilt DeckProbe CLI binary for ${platform.os} ${platform.cpu}${
-      platform.libc ? ` (${platform.libc})` : ""
-    }`,
+    description: packageCopy[packageName(platform)].description,
+    keywords: packageCopy[packageName(platform)].keywords,
+    bugs: manifest.bugs,
+    homepage: "https://github.com/deckflow/deckprobe#quickstart",
     license: manifest.license,
     repository: manifest.repository,
     os: [platform.os],
@@ -135,7 +195,8 @@ function writePackage(platform, binarySource) {
       `${platform.libc ? ` (${platform.libc})` : ""}, target \`${platform.target}\`.\n\n` +
       "This package is an implementation detail of [`deckprobe`]" +
       "(https://www.npmjs.com/package/deckprobe), which installs it\n" +
-      "automatically for the current platform. Install that package instead.\n",
+      "automatically for the current platform. Run `npm install -g deckprobe` and then `deckprobe --version`.\n\n" +
+      "[Quick start](https://github.com/deckflow/deckprobe#quickstart) · [Issues](https://github.com/deckflow/deckprobe/issues)\n",
   );
   return directory;
 }
