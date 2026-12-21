@@ -15,7 +15,8 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo build --locked --release -p deckprobe   # the npm launcher tests wrap this binary
-(cd packages/deckprobe-js && npm ci && npm run build && npx playwright install chromium && npm run test:public)
+(cd packages/sdk/js && npm ci && npm run build && npx playwright install chromium && npm run test:public)
+(cd packages/cli && npm ci && npm run stage:compat && npm run test:public)
 ```
 
 Treat every input document as untrusted: parsing code must stay within the
@@ -23,6 +24,18 @@ bounded read, decompression, and archive-entry budgets.
 
 Never commit document samples or customer content, absolute local paths, build
 outputs, passwords, or tokens.
+
+## npm releases
+
+Keep Cargo, `packages/cli` and `packages/sdk/js` on the same engine version. The CLI build stages the SDK output so existing imports work independently of the first scoped publish. Run both checks above, then test packed archives with `node packages/cli/scripts/test-consumers.mjs`. Keep the published browser demo on its pinned dependency until the scoped SDK has passed an independent registry install.
+
+| Tag | Workflow | Result |
+| --- | --- | --- |
+| `vX.Y.Z` | [release.yml](.github/workflows/release.yml) | Native binaries, seven platform packages and `deckprobe` |
+| `sdk-vX.Y.Z` | [sdk-npm-publish.yml](.github/workflows/sdk-npm-publish.yml) | Only `@deckprobe/sdk` |
+| `mcp-vX.Y.Z` | [mcp-release.yml](.github/workflows/mcp-release.yml) | Only `@deckprobe/mcp` and its registry entry |
+
+Publish the matching platform packages before tagging the SDK. Confirm npm publishing access for the SDK and its trusted publisher (`deckflow/deckprobe`, `sdk-npm-publish.yml`, no environment) before pushing the SDK tag. For the first release, an authorized maintainer may need to create the package. Never replace a published version or move a release tag. The SDK workflow checks the registry before publishing. Use `npm view @deckprobe/sdk@X.Y.Z version` and a clean consumer install to verify the result.
 
 ## Browser demo
 
@@ -46,7 +59,7 @@ npm pack --dry-run --ignore-scripts
 
 See the [MCP contribution guide](packages/mcp/CONTRIBUTING.md) for tool
 contracts and release steps. The server uses its own `mcp-v*` tags. Keep the
-`!mcp-v*` exclusion in the product release workflow when regenerating it.
+`!mcp-v*` and `!sdk-v*` exclusions in the product release workflow when regenerating it.
 
 ## License
 

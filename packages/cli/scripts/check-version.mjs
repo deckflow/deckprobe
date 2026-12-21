@@ -46,5 +46,23 @@ console.log(
     `(${declared.length} platform packages pinned)`,
 );
 
-const nodeRuntimeSource = readFileSync(resolve(packageDirectory, 'src/node-options.ts'), 'utf8');
+const nodeRuntimeSource = readFileSync(resolve(repositoryRoot, 'packages/sdk/js/src/node-options.ts'), 'utf8');
 assert.ok(nodeRuntimeSource.includes(`NODE_PACKAGE_VERSION = "${packageJson.version}"`), 'Node runtime error-envelope version must match the package');
+
+const sdkDirectory = resolve(repositoryRoot, "packages/sdk/js");
+const sdk = JSON.parse(readFileSync(resolve(sdkDirectory, "package.json"), "utf8"));
+assert.equal(sdk.name, "@deckprobe/sdk");
+assert.equal(sdk.repository.directory, "packages/sdk/js");
+assert.equal(sdk.bin, undefined, "Only the CLI package owns the command");
+assert.equal(packageJson.name, "deckprobe");
+assert.equal(packageJson.repository.directory, "packages/cli");
+assert.equal(sdk.version, workspaceVersion, "The SDK must match the native engine");
+assert.deepEqual(sdk.optionalDependencies, packageJson.optionalDependencies);
+assert.deepEqual(sdk.exports, packageJson.exports, "Keep compatibility imports in sync");
+for (const [dir, pkg] of [[packageDirectory, packageJson], [sdkDirectory, sdk]]) {
+  const locked = JSON.parse(readFileSync(resolve(dir, "package-lock.json"), "utf8"));
+  for (const root of [locked, locked.packages[""]]) {
+    assert.equal(root.name, pkg.name);
+    assert.equal(root.version, pkg.version);
+  }
+}

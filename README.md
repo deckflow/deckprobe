@@ -281,10 +281,15 @@ can also use the [CLI skill](skills/deckprobe/SKILL.md).
 
 ## npm package
 
-The [`deckprobe`](https://www.npmjs.com/package/deckprobe) package (source in
-[`packages/deckprobe-js`](packages/deckprobe-js/)) ships both the `deckprobe`
-command for Node and the SDK that runs the same target-driven Rust engine in
-WebAssembly for browsers and Node APIs.
+The published [`deckprobe`](https://www.npmjs.com/package/deckprobe) package provides the native CLI and backwards-compatible JavaScript imports. Existing projects can keep `deckprobe`, `deckprobe/worker` and `deckprobe/wasm`.
+
+| Integration | Source | Package |
+| --- | --- | --- |
+| Native command and compatibility exports | [CLI](packages/cli/) | `deckprobe` |
+| Node.js, browser, Worker and WASM | [JavaScript SDK](packages/sdk/js/) | `@deckprobe/sdk` after its first release |
+| Local MCP server | [MCP](packages/mcp/) | `@deckprobe/mcp` |
+
+The examples below use the published compatibility entry points. The [standalone SDK guide](packages/sdk/js/README.md) covers the scoped imports. Rust bindings live in [crates/deckprobe-wasm](crates/deckprobe-wasm/).
 
 ### Install from npm
 
@@ -392,7 +397,7 @@ verify that the application's bundler preserves module-worker URLs. Calling
 `terminate()` cancels pending probes, so create a new worker for a later batch.
 `formats()`, `targets(format)`, `schema()`, and `version()` are available from
 the main entry point for discovery and integration tooling. See the
-[package guide](packages/deckprobe-js/README.md) for the complete API.
+[package guide](packages/sdk/js/README.md) for the complete API.
 
 ### Bundler setup
 
@@ -412,7 +417,7 @@ export default defineConfig({
 
 Main-thread-only applications can instead pass the binary URL to
 `initDeckProbe()` via the `deckprobe/wasm` export. See the package
-guide's [bundler notes](packages/deckprobe-js/README.md#bundlers) for both
+guide's [bundler notes](packages/sdk/js/README.md#bundlers) for both
 fixes, the per-version error messages, and the CDN, sub-path, and CSP cases.
 
 ## Execution modes
@@ -619,7 +624,8 @@ cargo build -p deckprobe
 cargo test --workspace
 cargo check -p deckprobe-wasm --target wasm32-unknown-unknown
 cargo build --locked --release -p deckprobe   # the npm launcher tests wrap this binary
-(cd packages/deckprobe-js && npm ci && npm run build && npx playwright install chromium && npm run test:public)
+(cd packages/sdk/js && npm ci && npm run build && npx playwright install chromium && npm run test:public)
+(cd packages/cli && npm ci && npm run stage:compat && npm run test:public)
 ```
 
 Every release is validated by the maintainers' quality gate—format and lint

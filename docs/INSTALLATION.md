@@ -105,7 +105,7 @@ npm install -g deckprobe       # or put deckprobe on PATH
 `npm uninstall -g deckprobe` removes it. The same package is also the
 TypeScript and JavaScript SDK (`npm install deckprobe`, then
 `import { probeFile } from "deckprobe"`); see
-[its guide](../packages/deckprobe-js/README.md). It replaces
+[its guide](../packages/sdk/js/README.md). It replaces
 `@deckflow/deckprobe`, whose last version is 2.7.0.
 
 ## Install from source

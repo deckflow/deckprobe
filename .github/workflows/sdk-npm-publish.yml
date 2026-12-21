@@ -1,0 +1,109 @@
+name: Publish DeckProbe JavaScript SDK
+
+on:
+  push:
+    tags: ['sdk-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deckprobe-sdk-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'deckflow/deckprobe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: packages/sdk/js
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the release identity
+        run: |
+          npm run check:version
+          test "$GITHUB_REF_NAME" = "sdk-v$(node -p 'require("./package.json").version')"
+          test "$(node -p 'require("./package.json").repository.url')" = "git+https://github.com/deckflow/deckprobe.git"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Check the native dependencies and build both entry points
+        run: |
+          node ../../cli/scripts/refresh-platform-lock.mjs
+          npm ci
+          npm audit --omit=dev --audit-level=high
+          cargo build --locked --release -p deckprobe
+          npm run build
+          npx playwright install --with-deps chromium
+          npm run test:public
+      - name: Pack and check the exact SDK for publication
+        run: |
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+          archive="$RUNNER_TEMP/deckprobe-sdk-${GITHUB_REF_NAME#sdk-v}.tgz"
+          tar -xOzf "$archive" package/README.md | cmp - README.md
+          mkdir "$RUNNER_TEMP/consumer"
+          cd "$RUNNER_TEMP/consumer"
+          echo '{"private":true}' > package.json
+          npm install --ignore-scripts --no-fund --no-audit "$archive"
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { version, probeFile } from "@deckprobe/sdk";
+          import { createDeckProbeWorker } from "@deckprobe/sdk/worker";
+          assert.equal("sdk-v" + await version(), process.env.GITHUB_REF_NAME);
+          assert.equal(typeof probeFile, "function");
+          assert.equal(typeof createDeckProbeWorker, "function");
+          NODE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk
+          path: ${{ runner.temp }}/deckprobe-sdk-*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk
+      - name: Publish the verified archive and check registry integrity
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#sdk-v}"
+          file="deckprobe-sdk-$version.tgz"
+          expected="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          url="https://registry.npmjs.org/@deckprobe%2fsdk/$version"
+          status="$(curl -sS -o receipt.json -w '%{http_code}' "$url")"
+          if [[ "$status" == 404 ]]; then
+            tag=latest
+            if [[ "$version" == *-* ]]; then tag=next; fi
+            npm publish "./$file" --ignore-scripts --provenance --access public --tag "$tag"
+          elif [[ "$status" != 200 ]]; then
+            echo "Registry lookup failed ($status)"
+            exit 1
+          fi
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 10 -o receipt.json "$url"; then
+              test "$(node -p 'require("./receipt.json").dist.integrity')" = "$expected"
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1

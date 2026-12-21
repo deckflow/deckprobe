@@ -45,6 +45,7 @@ on:
     tags:
       - '**[0-9]+.[0-9]+.[0-9]+*'
       - '!mcp-v*'
+      - '!sdk-v*'
 
 jobs:
   # Run 'dist plan' (or host) to determine what tasks we need to do
@@ -315,7 +316,7 @@ jobs:
           path: target/distrib/
           merge-multiple: true
       - name: Verify tag and package versions
-        working-directory: packages/deckprobe-js
+        working-directory: packages/cli
         shell: bash
         run: |
           package_version="$(node -p "require('./package.json').version")"
@@ -326,7 +327,7 @@ jobs:
           fi
           node ./scripts/check-version.mjs
       - name: Build platform packages
-        working-directory: packages/deckprobe-js
+        working-directory: packages/cli
         run: node ./scripts/build-platform-packages.mjs --artifacts ../../target/distrib --out npm
       # The publish job audits again after building, but by then these platform
       # packages are already public. Fail here first so a known-vulnerable
@@ -335,10 +336,10 @@ jobs:
       # what consumers install (--omit=dev): build and test tooling such as
       # wasm-pack never ships in a published package.
       - name: Audit published dependencies before publishing anything
-        working-directory: packages/deckprobe-js
+        working-directory: packages/cli
         run: npm audit --omit=dev --audit-level=high
       - name: Publish platform packages
-        working-directory: packages/deckprobe-js
+        working-directory: packages/cli
         shell: bash
         run: |
           package_version="$(node -p "require('./package.json').version")"
@@ -365,7 +366,7 @@ jobs:
       # immediately readable (2.8.0 hit a two-minute lag on two of the seven),
       # so wait here instead of failing the lock refresh.
       - name: Wait until every platform package is readable
-        working-directory: packages/deckprobe-js
+        working-directory: packages/cli
         shell: bash
         run: |
           package_version="$(node -p "require('./package.json').version")"
@@ -410,27 +411,30 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Complete lock entries for newly published platform packages
-        working-directory: packages/deckprobe-js
+        working-directory: packages/cli
         run: node scripts/refresh-platform-lock.mjs
       - name: Install JavaScript dependencies
-        working-directory: packages/deckprobe-js
-        run: npm ci
+        run: |
+          (cd packages/sdk/js && node ../../cli/scripts/refresh-platform-lock.mjs && npm ci)
+          npm ci --prefix packages/cli
       - name: Install Chromium
-        working-directory: packages/deckprobe-js
+        working-directory: packages/sdk/js
         run: npx playwright install --with-deps chromium
       - name: Build the native CLI the launcher wraps
         run: cargo build --locked --release -p deckprobe
       - name: Build and test the CLI launcher and SDK
-        working-directory: packages/deckprobe-js
+        working-directory: packages/cli
         run: |
           npm run build
           # Node/CLI parity depends on private fixtures enforced by the
           # promotion gate; the public repository intentionally excludes them.
+          npm --prefix ../sdk/js run test:public
           npm run test:public
+          node scripts/test-consumers.mjs
           npm audit --omit=dev --audit-level=high
           npm pack --dry-run --json
       - name: Verify tag and package versions
-        working-directory: packages/deckprobe-js
+        working-directory: packages/cli
         shell: bash
         run: |
           package_version="$(node -p "require('./package.json').version")"
@@ -440,7 +444,7 @@ jobs:
             exit 1
           fi
       - name: Publish deckprobe
-        working-directory: packages/deckprobe-js
+        working-directory: packages/cli
         shell: bash
         run: |
           package_version="$(node -p "require('./package.json').version")"

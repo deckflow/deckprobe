@@ -1,0 +1,89 @@
+{
+  "name": "deckprobe",
+  "version": "2.9.1",
+  "description": "Inspect PDF, Office and iWork files locally from the command line. Get document counts, metadata and security indicators as JSON.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/deckflow/deckprobe/tree/main/packages/cli#command-line",
+  "bugs": {
+    "url": "https://github.com/deckflow/deckprobe/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deckflow/deckprobe.git",
+    "directory": "packages/cli"
+  },
+  "exports": {
+    ".": {
+      "node": {
+        "types": "./dist/index.node.d.ts",
+        "default": "./dist/index.node.js"
+      },
+      "default": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "import": "./dist/worker.js"
+    },
+    "./wasm": "./wasm/deckprobe_wasm_bg.wasm",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "deckprobe": "./bin/deckprobe.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "wasm",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "sideEffects": [
+    "./dist/worker-runtime.js",
+    "./dist/index.node.js"
+  ],
+  "scripts": {
+    "build": "npm --prefix ../sdk/js run build && npm run stage:compat",
+    "stage:compat": "node scripts/stage-compat.mjs",
+    "check:version": "node scripts/check-version.mjs",
+    "check:pack": "node scripts/check-pack.mjs",
+    "test": "npm run test:public && npm run test:cli",
+    "test:public": "npm run check:version && npm run check:pack && npm run test:cli:public",
+    "test:cli": "node ./scripts/cli-smoke.mjs",
+    "test:cli:public": "node ./scripts/cli-smoke.mjs --public",
+    "build:platforms": "node ./scripts/build-platform-packages.mjs",
+    "prepublishOnly": "npm run build && npm run test:public"
+  },
+  "optionalDependencies": {
+    "@deckflow/deckprobe-darwin-arm64": "2.9.1",
+    "@deckflow/deckprobe-darwin-x64": "2.9.1",
+    "@deckflow/deckprobe-linux-arm64-gnu": "2.9.1",
+    "@deckflow/deckprobe-linux-arm64-musl": "2.9.1",
+    "@deckflow/deckprobe-linux-x64-gnu": "2.9.1",
+    "@deckflow/deckprobe-linux-x64-musl": "2.9.1",
+    "@deckflow/deckprobe-win32-x64-msvc": "2.9.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "deckprobe",
+    "deckflow",
+    "cli",
+    "wasm",
+    "pdf",
+    "office",
+    "iwork",
+    "document-metadata",
+    "preflight"
+  ]
+}

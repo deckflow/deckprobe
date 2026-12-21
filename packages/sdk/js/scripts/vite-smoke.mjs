@@ -29,8 +29,8 @@ const consumer = join(workspace, "app");
 
 /** Probe both entry points and report what a real application would observe. */
 const mainThreadAndWorker = `
-import { probe, version } from "deckprobe";
-import { createDeckProbeWorker } from "deckprobe/worker";
+import { probe, version } from "@deckprobe/sdk";
+import { createDeckProbeWorker } from "@deckprobe/sdk/worker";
 import { minimalPdf } from "./fixture.js";
 
 window.deckprobeSmoke = (async () => {
@@ -53,8 +53,8 @@ window.deckprobeSmoke = (async () => {
  * dev-default below is what proves the Worker still needs optimizeDeps.
  */
 const explicitWasmUrl = `
-import { initDeckProbe, probe, version } from "deckprobe";
-import wasmUrl from "deckprobe/wasm?url";
+import { initDeckProbe, probe, version } from "@deckprobe/sdk";
+import wasmUrl from "@deckprobe/sdk/wasm?url";
 import { minimalPdf } from "./fixture.js";
 
 window.deckprobeSmoke = (async () => {
@@ -98,7 +98,7 @@ const scenarios = [
   {
     name: "dev + optimizeDeps.exclude",
     entry: mainThreadAndWorker,
-    config: `optimizeDeps: { exclude: ["deckprobe"] }`,
+    config: `optimizeDeps: { exclude: ["@deckprobe/sdk"] }`,
     mode: "dev",
     expectsWorker: true,
   },
@@ -162,7 +162,7 @@ function writeProject({ entry, config }) {
   );
   writeFileSync(join(consumer, "main.js"), entry);
   writeFileSync(join(consumer, "fixture.js"), fixture);
-  cpSync(installed, join(consumer, "node_modules/deckprobe"), {
+  cpSync(installed, join(consumer, "node_modules/@deckprobe/sdk"), {
     recursive: true,
   });
 }
