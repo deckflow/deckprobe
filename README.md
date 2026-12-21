@@ -16,7 +16,7 @@ Ask for the facts you need. Get structured JSON with confidence, evidence, and m
 
 Inspect PDF, Office and iWork files locally. Ask for a count, metadata or encryption status and get a JSON report. For document content, see [DeckOps](https://github.com/deckflow/deckops). For page images, see [DeckRender](https://github.com/deckflow/deckrender).
 
-[Task skills](skills/README.md) · [Local MCP](https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install) · [Browser demo](https://deckflow.github.io/deckprobe/) · [Releases](https://github.com/deckflow/deckprobe/releases) · [Issues](https://github.com/deckflow/deckprobe/issues)
+[Task skills](skills/README.md) · [Local MCP](https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install) · [Browser demo](https://deckflow.github.io/deckprobe/) · [Demo source](demo/) · [Releases](https://github.com/deckflow/deckprobe/releases) · [Issues](https://github.com/deckflow/deckprobe/issues)
 
 DeckProbe is the probing engine of the DeckFlow Runtime. It performs low-cost
 preflight inspection and returns structured evidence that callers can use before

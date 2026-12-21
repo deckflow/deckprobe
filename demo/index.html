@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="Probe PDF, Microsoft Office, and Apple iWork documents in your browser. Bytes never leave the tab."
+    />
+    <title>DeckProbe — browser inspector</title>
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Archivo:wght@300;400;500;600;700&family=Spline+Sans+Mono:wght@300;400;500&display=swap"
+    />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <span class="wordmark">DECKPROBE</span>
+        <span class="brand-sub">/ browser inspector</span>
+      </div>
+      <div class="topbar-right">
+        <div class="runtime" aria-label="Runtime">
+          <span class="runtime-dot" id="runtime-dot" aria-hidden="true"></span>
+          <span class="runtime-label" id="runtime-label">wasm runtime</span>
+          <span class="runtime-sep" aria-hidden="true"></span>
+          <span class="runtime-version" id="engine-version">loading…</span>
+        </div>
+        <a class="ghost" href="https://github.com/deckflow/deckprobe">github ↗</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="hero-mesh" aria-hidden="true"></div>
+        <div class="hero-inner">
+          <div>
+            <p class="kicker">ffprobe for documents</p>
+            <h1>Know what a file is before you open it.</h1>
+            <p class="hero-lede">
+              The same Rust probe engine that powers the CLI, compiled to
+              WebAssembly and running in this tab. Pick a document, choose the
+              facts you want, and read back structured evidence with confidence
+              and measured I/O cost.
+            </p>
+          </div>
+          <dl class="facts">
+            <div><dt>Document bytes</dt><dd class="accent">never uploaded</dd></div>
+            <div><dt>Output contract</dt><dd>schema v2 JSON</dd></div>
+            <div><dt>Rendering, OCR, macros</dt><dd class="dim">never executed</dd></div>
+            <div><dt>Install</dt><dd>npm i deckprobe</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <nav class="steps" aria-label="Progress">
+        <div class="step is-active" id="step-1">
+          <span class="step-num">01</span>
+          <span class="step-name">Input</span>
+          <span class="step-note" id="step-1-note">no document</span>
+        </div>
+        <div class="step" id="step-2">
+          <span class="step-num">02</span>
+          <span class="step-name">Request</span>
+          <span class="step-note" id="step-2-note">@summary · metadata</span>
+        </div>
+        <div class="step" id="step-3">
+          <span class="step-num">03</span>
+          <span class="step-name">Result</span>
+          <span class="step-note" id="step-3-note">idle</span>
+        </div>
+      </nav>
+
+      <div class="cols">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Choose a document</h2>
+            <span class="panel-tag">01 / input</span>
+          </div>
+
+          <p class="label" id="samples-label">Sample documents</p>
+          <div class="filelist" id="samples-row" role="group" aria-labelledby="samples-label"></div>
+
+          <div class="or" aria-hidden="true"><span></span><em>or</em><span></span></div>
+
+          <label class="dropzone" id="platen" for="file-input">
+            <span class="dropzone-copy">
+              <span class="dropzone-title">Open a file from this machine</span>
+              <span class="dropzone-sub">pdf · office · legacy office · modern iwork</span>
+            </span>
+            <span class="dropzone-plus" aria-hidden="true">+</span>
+            <input
+              type="file"
+              id="file-input"
+              class="sr-only"
+              accept=".pdf,.docx,.docm,.dotx,.dotm,.xlsx,.xlsm,.xltx,.xltm,.xlsb,.pptx,.pptm,.ppsx,.ppsm,.potx,.potm,.doc,.xls,.ppt,.key,.numbers,.pages"
+            />
+          </label>
+
+          <div class="selection" id="selection">
+            <span class="sel-badge" id="sel-badge">—</span>
+            <span class="sel-copy">
+              <strong id="sel-name">No document selected</strong>
+              <small id="sel-meta">Pick a sample or open a local file</small>
+            </span>
+          </div>
+
+          <p class="note">
+            Samples ship with this repository. Either way the bytes are read
+            locally and handed straight to WASM.
+          </p>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Shape the request</h2>
+            <span class="panel-tag">02 / request</span>
+          </div>
+
+          <p class="label" id="thread-label">Execution path</p>
+          <div class="segmented" id="thread-row" role="radiogroup" aria-labelledby="thread-label"></div>
+          <p class="note" id="mode-note"></p>
+
+          <p class="label" id="preset-label">Target preset</p>
+          <div class="presets" id="preset-row" role="radiogroup" aria-labelledby="preset-label"></div>
+
+          <div class="field">
+            <label class="field-copy" for="confidence-select">
+              <span>Minimum confidence</span>
+              <small>Raising this can force a costlier exact path.</small>
+            </label>
+            <select id="confidence-select"></select>
+          </div>
+
+          <label class="field">
+            <span class="field-copy">
+              <span>Engine telemetry</span>
+              <small>Adds <code>elapsed_ms</code> and I/O counters to the envelope.</small>
+            </span>
+            <span class="switch">
+              <input type="checkbox" id="telemetry" checked />
+              <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+            </span>
+          </label>
+
+          <details class="advanced">
+            <summary>Advanced request</summary>
+            <div class="advanced-body">
+              <p class="label" id="targets-label">Target selectors</p>
+              <div class="chiprow" id="selector-row" role="group" aria-labelledby="targets-label"></div>
+              <div class="custom-target">
+                <label class="sr-only" for="custom-target-input">Add a custom target id</label>
+                <input
+                  type="text"
+                  id="custom-target-input"
+                  placeholder="powerpoint.slide_count"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button type="button" id="custom-target-add">Add</button>
+              </div>
+              <ul class="taglist" id="custom-target-list" aria-label="Custom targets"></ul>
+
+              <p class="label" id="level-label">Probe level</p>
+              <div class="chiprow" id="level-row" role="radiogroup" aria-labelledby="level-label"></div>
+
+              <label class="checkline">
+                <input type="checkbox" id="allow-piggyback" checked />
+                <span>Allow piggyback
+                  <small>Let the planner collect extra targets from paths it already reads.</small>
+                </span>
+              </label>
+
+              <p class="label">Budget <span class="label-note">blank uses the engine default</span></p>
+              <div class="budget">
+                <label><span>max physical bytes</span><input type="number" id="budget-physical" min="0" step="1024" placeholder="—" /></label>
+                <label><span>max expanded bytes</span><input type="number" id="budget-expanded" min="0" step="1024" placeholder="—" /></label>
+                <label><span>max archive entries</span><input type="number" id="budget-entries" min="0" step="1" placeholder="—" /></label>
+                <label><span>timeout ms</span><input type="number" id="budget-timeout" min="0" step="100" placeholder="—" /></label>
+              </div>
+            </div>
+          </details>
+
+          <div class="snippet">
+            <div class="snippet-head">
+              <span>sdk call</span>
+              <span class="snippet-import" id="snippet-import"></span>
+            </div>
+            <pre id="snippet-body"></pre>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="btn-secondary" id="plan-button" disabled>Preview plan</button>
+            <button type="button" class="btn-primary" id="probe-button" disabled>Run probe</button>
+          </div>
+          <p class="status" id="status" role="status">Waiting for a document.</p>
+        </section>
+      </div>
+
+      <section class="result-wrap">
+        <div class="panel result">
+          <div class="panel-head">
+            <div class="result-title">
+              <h2 id="result-title">Probe result</h2>
+              <span id="result-sub">no run yet</span>
+            </div>
+            <span class="panel-tag">03 / result</span>
+          </div>
+
+          <div class="running" id="running" hidden>
+            <div class="running-head">
+              <span class="running-phase" id="running-phase">initializing<span class="caret">_</span></span>
+              <span class="running-count" id="running-count"></span>
+            </div>
+            <div class="track"><div class="track-fill" id="track-fill"></div><div class="track-sweep"></div></div>
+          </div>
+
+          <div class="empty" id="empty">
+            <p class="empty-title">No probe yet</p>
+            <p class="empty-copy">
+              Pick a sample on the left, keep the default <code>@summary</code>
+              preset, and run the probe. Identity comes back first, then the
+              rest of the evidence.
+            </p>
+          </div>
+
+          <div class="errorbox" id="errorbox" hidden>
+            <span class="error-code" id="error-code"></span>
+            <strong id="error-title"></strong>
+            <span class="error-detail" id="error-detail"></span>
+          </div>
+
+          <div class="report" id="report" hidden>
+            <div class="report-id">
+              <div>
+                <p class="label">Detected format</p>
+                <div class="format-line">
+                  <strong id="format-label"></strong>
+                  <span id="profile-label"></span>
+                </div>
+                <p class="driver-title" id="driver-title"></p>
+              </div>
+              <div class="report-routes">
+                <div class="route"><span class="route-dot"></span><span id="route-line"></span></div>
+                <div class="route"><span class="route-dot"></span><span id="verify-line"></span></div>
+              </div>
+            </div>
+            <div class="report-stats">
+              <div class="stat">
+                <p class="label">Resolved</p>
+                <div>
+                  <strong id="stat-resolved">0</strong><span id="stat-total">/0</span>
+                  <p class="stat-note" id="stat-status"></p>
+                </div>
+              </div>
+              <div class="stat">
+                <p class="label">In-browser total</p>
+                <div>
+                  <strong id="stat-elapsed">0</strong><span>ms</span>
+                  <p class="stat-note" id="stat-elapsed-note"></p>
+                </div>
+              </div>
+              <div class="stat">
+                <p class="label">Physical read</p>
+                <div>
+                  <strong id="stat-bytes">0</strong><span id="stat-bytes-unit">B</span>
+                  <p class="stat-note" id="stat-bytes-note"></p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tabs" id="tabs" role="tablist" aria-label="Result views"></div>
+
+          <div class="tabpanel" id="panel-evidence" role="tabpanel" tabindex="0">
+            <div class="tabpanel-head">
+              <p id="evidence-summary">Evidence appears after a probe.</p>
+              <div class="filter">
+                <span>filter</span>
+                <select id="evidence-filter">
+                  <option value="all">all targets</option>
+                  <option value="unresolved">unresolved only</option>
+                </select>
+              </div>
+            </div>
+            <div class="table" id="evidence-table">
+              <div class="thead">
+                <span>target</span><span>value</span><span>status</span>
+                <span>conf.</span><span>evidence path</span>
+              </div>
+              <div id="evidence-rows"></div>
+              <div class="table-empty" id="evidence-empty">No rows.</div>
+            </div>
+            <div class="diagnostics" id="diagnostics"></div>
+          </div>
+
+          <div class="tabpanel" id="panel-plan" role="tabpanel" tabindex="0" hidden>
+            <p class="tabpanel-lede" id="plan-summary"></p>
+            <div class="plancards" id="plan-cards"></div>
+          </div>
+
+          <div class="tabpanel" id="panel-catalog" role="tabpanel" tabindex="0" hidden>
+            <div class="tabpanel-head">
+              <p id="catalog-summary">The engine's own capability report.</p>
+              <div class="filter">
+                <span>format</span>
+                <select id="format-select"></select>
+              </div>
+            </div>
+            <div class="catalog" id="catalog-rows"></div>
+            <details class="subdetails">
+              <summary>Supported formats &amp; report schema</summary>
+              <div class="catalog" id="formats-rows"></div>
+              <pre id="schema-json"></pre>
+            </details>
+          </div>
+
+          <div class="tabpanel" id="panel-json" role="tabpanel" tabindex="0" hidden>
+            <div class="tabpanel-head">
+              <p id="json-summary">The exact schema-v2 envelope the SDK returned.</p>
+              <div class="jsonactions">
+                <button type="button" id="copy-json">copy</button>
+                <button type="button" id="download-json">download .json</button>
+              </div>
+            </div>
+            <pre id="raw-json"></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="boundary">
+        <div class="boundary-inner">
+          <div>
+            <p class="label">Where it stops</p>
+            <h3>This is not a viewer, converter, or editor.</h3>
+          </div>
+          <ul>
+            <li>
+              <span>01</span>
+              <span>No page or slide rendering, no visual previews, no text
+                extraction for display, no conversion.</span>
+            </li>
+            <li>
+              <span>02</span>
+              <span>Evidence covers structure, metadata, security, and resource
+                signals only. A signature being present is not a claim that it
+                is valid.</span>
+            </li>
+            <li>
+              <span>03</span>
+              <span>PDF, Microsoft Office, Legacy Office, and modern IWA iWork
+                are supported. <code>.xlsb</code> resolves identity only.</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <footer class="colophon">
+        <p>
+          Built with
+          <a href="https://www.npmjs.com/package/deckprobe">deckprobe</a>
+          · <a href="https://github.com/deckflow/deckprobe">source &amp; CLI</a>
+          · <a href="https://github.com/deckflow/deckprobe/tree/main/demo">demo source</a>
+          · MIT
+        </p>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -24,6 +24,14 @@ bounded read, decompression, and archive-entry budgets.
 Never commit document samples or customer content, absolute local paths, build
 outputs, passwords, or tokens.
 
+## Browser demo
+
+The [browser demo](demo/) runs on the public JavaScript package pinned in
+`demo/package.json`. Use Node.js 24. Run `npm ci --ignore-scripts`, `npm run build`
+and `npm test` from `demo/`. The build generates synthetic examples.
+Keep generated files out of Git. Pull requests only check the demo.
+After a change reaches main, verify a sample at the [live site](https://deckflow.github.io/deckprobe/).
+
 ## MCP server
 
 For MCP-only changes, use Node.js 20 or later and run these checks from the
@@ -42,7 +50,7 @@ contracts and release steps. The server uses its own `mcp-v*` tags. Keep the
 
 ## License
 
-Contributions to `packages/mcp/` are covered by its [MIT license](packages/mcp/LICENSE).
+Contributions to [the MCP server](packages/mcp/LICENSE) and [the demo](demo/LICENSE) are covered by their respective MIT licenses.
 
 Unless you explicitly state otherwise, contributions intentionally submitted
 for inclusion elsewhere in DeckProbe are licensed under the [Apache License 2.0](LICENSE),
