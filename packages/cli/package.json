@@ -1,7 +1,7 @@
 {
   "name": "deckprobe",
-  "version": "2.9.1",
-  "description": "Inspect PDF, Office and iWork files locally from the command line. Get document counts, metadata and security indicators as JSON.",
+  "version": "2.9.2",
+  "description": "Open-source CLI by DeckFlow. Inspect PDF, Office and iWork files locally for page counts, metadata and encryption flags. Get JSON without uploads.",
   "type": "module",
   "license": "Apache-2.0",
   "homepage": "https://github.com/deckflow/deckprobe/tree/main/packages/cli#command-line",
@@ -59,13 +59,13 @@
     "prepublishOnly": "npm run build && npm run test:public"
   },
   "optionalDependencies": {
-    "@deckflow/deckprobe-darwin-arm64": "2.9.1",
-    "@deckflow/deckprobe-darwin-x64": "2.9.1",
-    "@deckflow/deckprobe-linux-arm64-gnu": "2.9.1",
-    "@deckflow/deckprobe-linux-arm64-musl": "2.9.1",
-    "@deckflow/deckprobe-linux-x64-gnu": "2.9.1",
-    "@deckflow/deckprobe-linux-x64-musl": "2.9.1",
-    "@deckflow/deckprobe-win32-x64-msvc": "2.9.1"
+    "@deckflow/deckprobe-darwin-arm64": "2.9.2",
+    "@deckflow/deckprobe-darwin-x64": "2.9.2",
+    "@deckflow/deckprobe-linux-arm64-gnu": "2.9.2",
+    "@deckflow/deckprobe-linux-arm64-musl": "2.9.2",
+    "@deckflow/deckprobe-linux-x64-gnu": "2.9.2",
+    "@deckflow/deckprobe-linux-x64-musl": "2.9.2",
+    "@deckflow/deckprobe-win32-x64-msvc": "2.9.2"
   },
   "publishConfig": {
     "access": "public",
@@ -84,6 +84,15 @@
     "office",
     "iwork",
     "document-metadata",
-    "preflight"
+    "preflight",
+    "ffprobe",
+    "pptx",
+    "docx",
+    "xlsx",
+    "keynote",
+    "page-count",
+    "slide-count",
+    "webassembly",
+    "json"
   ]
 }

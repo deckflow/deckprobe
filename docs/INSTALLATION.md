@@ -131,12 +131,13 @@ standard output and does not need root privileges.
 ## Install the agent skill
 
 DeckProbe ships an [Agent Skill](https://agentskills.io) that teaches a coding
-agent how to drive the CLI. Three routes install identical content from
-`skills/deckprobe/`:
+agent how to drive the CLI. The command embeds the [general skill](../skills/deckprobe/SKILL.md).
+The [skill directory](../skills/README.md) also includes a task for counting slides:
 
 ```sh
 deckprobe install --skills                  # needs the CLI; covers agents in this project
-npx skills add deckflow/deckprobe           # no CLI needed; covers many more agents
+npx skills add deckflow/deckprobe --list    # preview both repository skills
+npx skills add deckflow/deckprobe --skill deckprobe-count-slides
 ```
 
 Claude Code can also take it as a plugin, with `/plugin marketplace add
@@ -156,9 +157,9 @@ installed copy by deleting its directory, for example:
 rm -rf .claude/skills/deckprobe
 ```
 
-The skills CLI and the plugin install the instructions only, not the binary. The
-skill's first step checks for `deckprobe` and falls back to
-`npx -y deckprobe` when it is absent.
+The skills CLI and plugin install instructions. Install the native CLI or run it using
+`npx deckprobe` with permission to download the package. For a client with local MCP support,
+[configure the server](../packages/mcp/README.md#install) with an approved input directory.
 
 ## Upgrade, custom location, and uninstall
 

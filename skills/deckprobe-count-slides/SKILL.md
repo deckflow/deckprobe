@@ -1,19 +1,37 @@
 ---
 name: deckprobe-count-slides
-description: Count slides in a local PPTX and verify the result before rendering, editing or sharing. Use for a numerical slide count or an unresolved count, without extracting text or uploading the file.
+description: Verify the exact slide count of a local PowerPoint PPTX before rendering, editing or sharing. Read the slide list even if the saved count is stale. Return the count or the reason it could not be verified. No upload, rendering or text extraction.
 compatibility: Read access to a local PPTX and either the deckprobe CLI or the local DeckProbe MCP server.
 ---
 
 # Count slides locally
 
-1. Confirm the local input is the intended presentation. Keep it read-only and do not upload or render it. A URL alone is insufficient for this local task.
-2. Pick one available interface. If you have the CLI, use the following commands with the actual input path.
+Use the authorized local presentation, keep it read-only and use one of the interfaces below. If given only a URL, request a local copy. Count all slides in presentation order, including hidden ones.
+
+## CLI
 
 ```sh
 deckprobe targets pptx
-deckprobe -t slide_count "./deck.pptx"
+deckprobe -t slide_count -C slide_count=exact "./deck.pptx"
 ```
 
-3. For the [local MCP server](https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install), verify `list_targets` and `probe` in `tools/list`. Check `list_targets` with `{"format":"pptx"}` for `slide_count`. Call `probe` with the authorized absolute path, `targets: ["slide_count"]` and `view: "report"` for evidence. Stay within `DECKPROBE_MCP_ROOTS`.
-4. For the full report, inspect `results["powerpoint.slide_count"]`. Report its value only when the field is resolved and the value is a nonnegative integer. Cite the source and confidence when present. A successful process can still return a partial report.
-5. If the path is denied, correct the authorized path. If the format is unsupported, encrypted or incomplete, return the reported limitation. Never infer zero from an absent value, expand access automatically or switch to a cloud service.
+The default confidence can accept a saved statistic. Requesting `exact` reads the slide list in `ppt/presentation.xml`. Keep the full report to verify the source.
+
+## Local MCP
+
+Use the [local server](https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install) with `DECKPROBE_MCP_ROOTS` restricted to the approved directory. Check `list_targets` with `{"format":"pptx"}` for `slide_count`. Call `probe` with the approved absolute path.
+
+```json
+{
+  "path": "/absolute/path/to/inspection/deck.pptx",
+  "targets": ["slide_count"],
+  "target_confidence": { "slide_count": "exact" },
+  "view": "report"
+}
+```
+
+## Verify and answer
+
+Read `results["powerpoint.slide_count"]` from the CLI JSON or MCP `structuredContent`. Quote the count only when the field is `resolved`, confidence is `exact` and the value is a nonnegative integer. Mention the source. For example, “The presentation has 12 slides, including hidden slides. I checked the slide list in ppt/presentation.xml.”
+
+A partial report can contain a valid count. For a missing or unresolved field, give the reported reason and avoid guessing zero. On an access error, stop and identify the approved folder requirement. Never widen access, use an alternate path around a restriction or upload the presentation.

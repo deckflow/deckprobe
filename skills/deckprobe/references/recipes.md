@@ -6,7 +6,7 @@ Task → command. Every one of these writes JSON to stdout; check the exit statu
 
 **What is this file, cheaply?**
 ```bash
-deckprobe -t @header --view values --pretty suspicious.bin
+deckprobe -l header -t @header --view values --pretty incoming.pdf
 ```
 Header level only — no metadata paths run. Good first move on anything untrusted.
 
@@ -88,10 +88,15 @@ target — listed in `execution.unresolved_targets` — is the "probe could not 
 
 ## Bulk work
 
-**Inventory a directory**
+**Inventory an approved directory**
+
+From the directory the user selected, run the following command.
 ```bash
 find . -type f ! -name '~$*' \( -name '*.pdf' -o -name '*.pptx' -o -name '*.docx' \) \
-  | python3 -c 'import sys,json; [print(json.dumps({"path":l.strip()})) for l in sys.stdin]' \
+  -print0 | python3 -c 'import json,os,sys
+for p in sys.stdin.buffer.read().split(b"\0"):
+    if p:
+        print(json.dumps({"path":os.fsdecode(p)}))' \
   | deckprobe --jsonl -t @summary
 ```
 One compact JSON per line. Per-record errors do not stop the run; the process exits with the highest
@@ -105,15 +110,15 @@ DeckProbe itself only receives the paths emitted by `find`.
 
 ## Piping and non-file input
 
-**Probe a download without saving it**
+**Probe a local byte stream**
 ```bash
-curl -sL "$url" | deckprobe -n download.pdf -t @security -
+deckprobe -n report.pdf -t @security - < "./report.pdf"
 ```
 `-n` supplies the logical filename — the extension is what selects the format, so it is required.
 
 **Base64 payload through JSONL**
 ```bash
-printf '{"name":"report.pdf","data_base64":"%s"}\n' "$(base64 < report.pdf)" \
+printf '{"name":"report.pdf","data_base64":"%s"}\n' "$(base64 < report.pdf | tr -d '\r\n')" \
   | deckprobe --jsonl -t page_count --view values
 ```
 

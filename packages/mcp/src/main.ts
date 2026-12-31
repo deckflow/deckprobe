@@ -23,8 +23,8 @@ Usage:
   deckprobe-mcp --version   Print the server version
   deckprobe-mcp --help      Print this message
 
-Add it to a client, for example Claude Code:
-  claude mcp add deckprobe -- npx -y ${PACKAGE_NAME}
+Claude Code (macOS/Linux): select an approved directory before connecting.
+  claude mcp add --env DECKPROBE_MCP_ROOTS="$PWD/inspection" --transport stdio deckprobe -- npx -y ${PACKAGE_NAME}
 
 Environment:
   DECKPROBE_MCP_BIN              Engine binary to use instead of the bundled one

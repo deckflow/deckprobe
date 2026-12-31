@@ -7,7 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 The server version is independent of the DeckProbe engine version; the engine
 range this release was built against is recorded under each entry.
 
-## 0.1.3 (unreleased)
+## 0.1.4 - 2026-12-31
+
+- Show how to restrict local inspection to approved folders before connecting a client.
+- Explain how to discover targets and check a result. The four tools and the pinned `deckprobe` 2.8.0 engine are unchanged.
+
+## 0.1.3 - 2026-12-21
 
 ### Changed
 

@@ -2,69 +2,41 @@
 
 # DeckProbe
 
-**`ffprobe` for documents, built for agents.**
+**Open-source document inspection by [DeckFlow](https://deckflow.com).**
 
-Ask for the facts you need. Get structured JSON with confidence, evidence, and measured I/O cost.
+Count pages, slides or sheets and check file metadata locally. No account, license key or upload required.
 
 [![CI](https://github.com/deckflow/deckprobe/actions/workflows/ci.yml/badge.svg)](https://github.com/deckflow/deckprobe/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2f80ed.svg)](LICENSE)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange.svg)](https://www.rust-lang.org/)
 
-[Install](docs/INSTALLATION.md) · [Quickstart](#quickstart) · [Runtime role](#where-deckprobe-fits) · [Agent skill](#use-from-a-coding-agent) · [MCP server](#mcp-server) · [npm package](#npm-package) · [Execution modes](#execution-modes) · [Examples](#common-recipes) · [Formats](#supported-formats) · [CLI reference](docs/CLI-REFERENCE.md)
+[Quickstart](#quickstart) · [CLI reference](docs/CLI-REFERENCE.md) · [Skills](skills/README.md) · [Local MCP](#mcp-server) · [Browser demo](https://deckflow.github.io/deckprobe/) · [Releases](https://github.com/deckflow/deckprobe/releases)
 
 </div>
 
-Inspect PDF, Office and iWork files locally. Ask for a count, metadata or encryption status and get a JSON report. For document content, see [DeckOps](https://github.com/deckflow/deckops). For page images, see [DeckRender](https://github.com/deckflow/deckrender).
+DeckProbe does for documents what `ffprobe` does for audio and video. Give it a PDF, Microsoft Office or Apple iWork file and ask a specific question. The result is JSON with the value, confidence, evidence and cost of reading it. You can use DeckProbe on its own, in CI or in an agent workflow.
 
-[Task skills](skills/README.md) · [Local MCP](https://github.com/deckflow/deckprobe/tree/main/packages/mcp#install) · [Browser demo](https://deckflow.github.io/deckprobe/) · [Demo source](demo/) · [Releases](https://github.com/deckflow/deckprobe/releases) · [Issues](https://github.com/deckflow/deckprobe/issues)
+With Node.js 20 or later, try a PDF you can read:
 
-DeckProbe is the probing engine of the DeckFlow Runtime. It performs low-cost
-preflight inspection and returns structured evidence that callers can use before
-more expensive parsing, OCR, rendering, uploading, or model ingestion.
-
-Available as a target-driven Rust engine, native CLI, and browser SDK, DeckProbe
-inspects untrusted PDF, Microsoft Office, and modern Apple iWork documents
-without rendering them or starting a desktop office suite. Instead of eagerly
-unpacking everything, it chooses the cheapest probe path that can satisfy the
-targets and confidence you requested.
-
-```console
-$ deckprobe --pretty -t slide_count deck.pptx
-{
-  "driver": { "id": "powerpoint", "profile": "pptx" },
-  "results": {
-    "<target>": {
-      "status": "resolved",
-      "value": 31,
-      "confidence": "high",
-      "path": "<selected-path>"
-    }
-  },
-  ...
-}
+```sh
+npx deckprobe -t page_count report.pdf
 ```
 
-User-facing examples use short target names; reports retain stable canonical
-keys for machine consumers.
+The first run may download the package and its native dependency. Inspection runs on your machine. Check `results["pdf.page_count"].status` before using `value`. A missing count is unknown. The [CLI reference](docs/CLI-REFERENCE.md) explains partial results and exit codes.
 
 ## Where DeckProbe fits
 
-DeckFlow is the Document Runtime for Agents. Its product model has three engine
-responsibilities:
+[DeckFlow](https://deckflow.com) uses DeckProbe for documents and FFprobe for media. Both help decide what to do before more expensive work starts. DeckProbe runs independently of DeckFlow and FFprobe. Its open-source engine needs no paid plan or hosted service.
 
-| Engine | Responsibility |
-|---|---|
-| Probe / DeckProbe | Inspect and expose bounded preflight signals for routing decisions. |
-| Parse / DeckParse | Make document content and structure operable as persistent state. |
-| Render / DeckRender | Produce visual representations for humans, AI, and software. |
+| Task | Start here |
+| --- | --- |
+| Count slides or check a file for encryption or macro indicators | [DeckProbe CLI](#quickstart) · [npm](https://www.npmjs.com/package/deckprobe) |
+| Give an agent local inspection instructions | [Skills](skills/README.md) · [local stdio MCP](packages/mcp/README.md#install) |
+| Inspect documents in a Node.js app or browser | [JavaScript and WebAssembly](#npm-package) · [try the demo](https://deckflow.github.io/deckprobe/) |
+| Inspect audio or video streams | [FFprobe](https://ffmpeg.org/ffprobe.html) |
+| Extract text or generate page images | [DeckOps](https://github.com/deckflow/deckops) for cloud processing or [DeckRender](https://github.com/deckflow/deckrender) for rendering with a supported local engine |
 
-DeckProbe can run independently. In a larger Runtime workflow, its report helps
-the calling agent or application decide whether to parse, render, reject, or use
-another path. DeckProbe provides the evidence for that decision; it does not
-automatically choose or execute downstream actions.
-
-DeckProbe is not a general-purpose parser, renderer, OCR engine, editor, or
-complete security product.
+DeckProbe reports facts. It never submits a file to another service, renders pages or starts OCR. A macro indicator alone cannot determine whether a file is safe.
 
 ## Why DeckProbe
 
@@ -228,10 +200,11 @@ deckprobe install --skills --agent claude -g   # ~/.claude/skills/deckprobe/
 deckprobe install --skills --dry-run --pretty  # preview first
 ```
 
-If you do not, install it straight from this repository:
+Preview both [repository skills](skills/README.md) and select the one you need. The general skill covers document inspection. The second focuses on slide counts.
 
 ```sh
-npx skills add deckflow/deckprobe
+npx skills add deckflow/deckprobe --list
+npx skills add deckflow/deckprobe --skill deckprobe
 ```
 
 Claude Code users can instead take it as a plugin:
@@ -241,10 +214,8 @@ Claude Code users can instead take it as a plugin:
 /plugin install deckprobe@deckflow
 ```
 
-All three deliver the same bytes from [`skills/deckprobe/`](skills/deckprobe/).
-Note that `npx skills add` and the plugin install the instructions only — the
-skill's first step checks for the CLI and falls back to `npx -y deckprobe`
-when it is missing. See
+The CLI embeds the [general skill](skills/deckprobe/). The [slide-count skill](skills/deckprobe-count-slides/) is available from the repository.
+The plugin and skills CLI install instructions. Provide the command on PATH or allow an npm download. See
 [Installing agent assets](docs/CLI-REFERENCE.md#installing-agent-assets) for the
 agent/directory table and the overwrite policy.
 
@@ -270,8 +241,12 @@ the server can read any file accessible to its process.
 }
 ```
 
-For Claude Code, run `claude mcp add deckprobe -- npx -y @deckprobe/mcp` and
-[configure the allowed directories](packages/mcp/README.md#configuration).
+For Claude Code on macOS or Linux, create an empty folder and put only approved sample files in it before connecting. See [configuration](packages/mcp/README.md#configuration) for more options.
+
+```sh
+mkdir -p inspection
+claude mcp add --env DECKPROBE_MCP_ROOTS="$PWD/inspection" --transport stdio deckprobe -- npx -y @deckprobe/mcp
+```
 
 Check `tools/list` for `probe`, `probe_batch`, `list_formats` and `list_targets`.
 Call `list_targets` with `{"format":"pptx"}` before inspecting a presentation.
@@ -286,10 +261,10 @@ The published [`deckprobe`](https://www.npmjs.com/package/deckprobe) package pro
 | Integration | Source | Package |
 | --- | --- | --- |
 | Native command and compatibility exports | [CLI](packages/cli/) | `deckprobe` |
-| Node.js, browser, Worker and WASM | [JavaScript SDK](packages/sdk/js/) | `@deckprobe/sdk` after its first release |
+| Node.js, browser, Worker and WASM | [JavaScript SDK](packages/sdk/js/) | `deckprobe` and its subpaths |
 | Local MCP server | [MCP](packages/mcp/) | `@deckprobe/mcp` |
 
-The examples below use the published compatibility entry points. The [standalone SDK guide](packages/sdk/js/README.md) covers the scoped imports. Rust bindings live in [crates/deckprobe-wasm](crates/deckprobe-wasm/).
+The examples below use the published compatibility entry points. The [SDK guide](packages/sdk/js/README.md) also covers local builds. Rust bindings live in [crates/deckprobe-wasm](crates/deckprobe-wasm/).
 
 ### Install from npm
 
@@ -616,6 +591,18 @@ follow external links, or send documents to a remote service.
   material cost next to the local-file and byte-input paths. A proposal would need a
   representative corpus with sizes, repeat-probe frequency, bytes transferred, and
   latency before the work is scheduled.
+
+## Repository layout
+
+| Directory | What lives here |
+| --- | --- |
+| [crates/](crates/) | Rust engine, format readers, native command and WebAssembly bindings |
+| [packages/cli/](packages/cli/) | npm command, native platform selection and compatible JavaScript exports |
+| [packages/sdk/js/](packages/sdk/js/) | Node.js, browser and Web Worker source, types and tests |
+| [packages/mcp/](packages/mcp/) | Local MCP server, server manifest, integration tests and configuration |
+| [skills/](skills/) | Task instructions for agents |
+| [demo/](demo/) | Browser example with synthetic samples |
+| [docs/](docs/) | Installation and command reference |
 
 ## Development
 
