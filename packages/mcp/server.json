@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.deckflow/deckprobe",
-  "version": "0.1.3",
-  "description": "Inspect PDF, Office, and iWork documents without rendering: counts, metadata, security signals",
+  "version": "0.1.4",
+  "description": "Inspect PDF, Office and iWork files locally for counts, metadata, encryption and macro indicators.",
   "websiteUrl": "https://github.com/deckflow/deckprobe/tree/main/packages/mcp",
   "repository": {
     "url": "https://github.com/deckflow/deckprobe",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@deckprobe/mcp",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "transport": {
         "type": "stdio"
       },

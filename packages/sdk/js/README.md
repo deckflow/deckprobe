@@ -1,14 +1,18 @@
 # DeckProbe JavaScript SDK
 
-Read document facts in Node.js, a browser or a Web Worker. The SDK ships a WebAssembly build of the Rust engine and TypeScript declarations. It does not install a CLI command.
+Read document facts in Node.js, a browser or a Web Worker. The SDK includes a WebAssembly build of DeckFlow’s open-source inspection engine and TypeScript declarations.
 
 [CLI](https://github.com/deckflow/deckprobe/tree/main/packages/cli) · [Browser demo](https://deckflow.github.io/deckprobe/) · [MCP](https://github.com/deckflow/deckprobe/tree/main/packages/mcp) · [Issues](https://github.com/deckflow/deckprobe/issues)
 
 ## Install
 
-For the standalone release, check `npm view @deckprobe/sdk version` before installing `npm install @deckprobe/sdk`. If the scoped package is unavailable, install the published [`deckprobe`](https://www.npmjs.com/package/deckprobe) package and substitute `deckprobe` for `@deckprobe/sdk` in each import below. Existing `deckprobe`, `deckprobe/worker` and `deckprobe/wasm` imports remain supported.
+Use the published [`deckprobe`](https://www.npmjs.com/package/deckprobe) package for the examples below. The same package also includes the CLI.
 
-To test a local build, run `npm pack --ignore-scripts` in this directory after building and install the resulting archive in a clean project.
+```sh
+npm install deckprobe
+```
+
+To test this SDK separately, run `npm pack --ignore-scripts` in this directory after building and install the resulting archive in a clean project. For that local archive only, replace `deckprobe` in the imports and bundler settings below with `@deckprobe/sdk`. The standalone package is not required.
 
 ## Node API
 
@@ -16,7 +20,7 @@ The `node` export condition loads the WebAssembly binary from disk, so the
 package works under Node with no configuration:
 
 ```ts
-import { probeFile } from "@deckprobe/sdk";
+import { probeFile } from "deckprobe";
 
 const report = await probeFile("deck.pptx", {
   targets: ["@summary", "@security"],
@@ -38,7 +42,7 @@ instead — for a 300 KB PPTX it touches under 18 KB — so prefer the CLI, or
 ## Bounded Node preflight
 
 ```ts
-import { probeFile } from "@deckprobe/sdk";
+import { probeFile } from "deckprobe";
 const report = await probeFile("deck.pptx", {
   targets: ["powerpoint.slide_count", "powerpoint.smartart_data_part_count"],
   targetConfidence: { "powerpoint.slide_count": "exact" },
@@ -72,11 +76,11 @@ including nonstandard part names. It does not count visible instances or parse S
 
 | Need | Import |
 |---|---|
-| Probe on the calling thread | `import { initDeckProbe, probe } from "@deckprobe/sdk"` |
-| Discover supported formats, targets, schema, or runtime version | `import { formats, targets, schema, version } from "@deckprobe/sdk"` |
-| Probe in a module Worker (browser only) | `import { createDeckProbeWorker } from "@deckprobe/sdk/worker"` |
-| Probe a file on disk (Node only) | `import { probeFile } from "@deckprobe/sdk"` |
-| Use TypeScript response and option types | `import type { ProbeResult, ProbeCallOptions } from "@deckprobe/sdk"` |
+| Probe on the calling thread | `import { initDeckProbe, probe } from "deckprobe"` |
+| Discover supported formats, targets, schema, or runtime version | `import { formats, targets, schema, version } from "deckprobe"` |
+| Probe in a module Worker (browser only) | `import { createDeckProbeWorker } from "deckprobe/worker"` |
+| Probe a file on disk (Node only) | `import { probeFile } from "deckprobe"` |
+| Use TypeScript response and option types | `import type { ProbeResult, ProbeCallOptions } from "deckprobe"` |
 
 `probe()` lazily initializes the WASM runtime. Use `initDeckProbe()` during
 application startup or an idle period when the first interaction should avoid
@@ -99,7 +103,7 @@ Initialize on application startup or during idle time when you want the first
 user interaction to use the warm path:
 
 ```ts
-import { initDeckProbe, probe } from "@deckprobe/sdk";
+import { initDeckProbe, probe } from "deckprobe";
 
 await initDeckProbe();
 
@@ -113,7 +117,7 @@ For larger documents, run the probe away from the UI thread. Keep the worker
 alive across a batch, then terminate it with its owning component or job:
 
 ```ts
-import { createDeckProbeWorker } from "@deckprobe/sdk/worker";
+import { createDeckProbeWorker } from "deckprobe/worker";
 
 const worker = createDeckProbeWorker();
 try {
@@ -137,7 +141,7 @@ moving the binary breaks initialization.
 
 ### Vite
 
-Vite's dependency pre-bundling rewrites `@deckprobe/sdk` into
+Vite's dependency pre-bundling rewrites `deckprobe` into
 `node_modules/.vite/deps/` and does not copy the adjacent `.wasm` file, so the
 dev server requests a binary that is not there. **Every Vite version is
 affected in dev; `vite build` is not affected** — a production build resolves
@@ -165,7 +169,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   optimizeDeps: {
-    exclude: ["@deckprobe/sdk"],
+    exclude: ["deckprobe"],
   },
 });
 ```
@@ -177,8 +181,8 @@ its own entry.
 without touching the Vite configuration:
 
 ```ts
-import { initDeckProbe, probe } from "@deckprobe/sdk";
-import wasmUrl from "@deckprobe/sdk/wasm?url";
+import { initDeckProbe, probe } from "deckprobe";
+import wasmUrl from "deckprobe/wasm?url";
 
 await initDeckProbe(wasmUrl);
 ```
@@ -194,7 +198,7 @@ whenever the Worker entry point is in play.
 
 ### Other bundlers
 
-`@deckprobe/sdk/wasm` is the stable path to the binary and accepts the
+`deckprobe/wasm` is the stable path to the binary and accepts the
 same treatment elsewhere: bundlers that understand `new URL(..., import.meta.url)`
 (webpack 5, Rollup, esbuild) need no configuration, and anything else can load
 the binary itself and hand it to `initDeckProbe()`:

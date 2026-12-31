@@ -4,6 +4,14 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+## [2.9.2] - 2026-12-31
+
+### Changed
+
+- Document local inspection, the two agent skills and directory limits for the local MCP server.
+- Organize the CLI, JavaScript SDK, MCP server and browser demo in one repository. Existing `deckprobe`, `deckprobe/worker` and `deckprobe/wasm` imports still work.
+- Refresh npm descriptions and point package links at their current source directories.
+
 ## [2.9.1] - 2026-12-21
 
 ### Added

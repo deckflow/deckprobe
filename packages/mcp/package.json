@@ -1,7 +1,7 @@
 {
   "name": "@deckprobe/mcp",
-  "version": "0.1.3",
-  "description": "Local MCP server for checking page counts, metadata, encryption and macro indicators in PDF, Office and iWork files without rendering.",
+  "version": "0.1.4",
+  "description": "Local stdio MCP server by DeckFlow for inspecting PDF, Office and iWork files. Read counts, metadata and macro indicators without uploading files.",
   "mcpName": "io.github.deckflow/deckprobe",
   "type": "module",
   "license": "MIT",
@@ -17,6 +17,7 @@
   },
   "keywords": [
     "deckprobe",
+    "deckflow",
     "mcp",
     "model-context-protocol",
     "stdio",
