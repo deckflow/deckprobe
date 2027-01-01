@@ -138,3 +138,35 @@ fn content_counts() {
     assert!(s.get("objects").is_none());
     probe(&["-t", "slide_summary"], 1);
 }
+#[test]
+fn one_read_for_three_scopes() {
+    let a = sample(&["-t", "slide_objects", "-O", "slides=1"], 0, "9", GROUP);
+    for args in [
+        vec![
+            "-t",
+            "slide_objects,slide_summary,slide_count",
+            "-O",
+            "slides=1",
+        ],
+        vec![
+            "-t",
+            "slide_objects",
+            "-o",
+            "slide_summary,slide_count",
+            "-O",
+            "slides=1",
+        ],
+    ] {
+        let b = sample(&args, 0, "9", GROUP);
+        assert_eq!(a["execution"]["actual_cost"], b["execution"]["actual_cost"]);
+        assert_eq!(
+            b["execution"]["paths"],
+            serde_json::json!(["powerpoint.slide_objects"])
+        );
+        assert_eq!(b["results"]["powerpoint.slide_count"]["value"], 1);
+        assert_eq!(
+            b["results"]["powerpoint.slide_summary"]["value"]["slides"][0]["image_count"],
+            2
+        );
+    }
+}

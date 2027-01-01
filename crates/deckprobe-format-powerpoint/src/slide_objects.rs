@@ -683,7 +683,9 @@ impl<R: Read + Seek> Scan<'_, R> {
         if self.mode == Mode::Summary {
             record.remove("layout_part");
             record.insert("complete".into(), json!(state.complete));
-            insert_counts(&mut record, &state.counts);
+            if state.complete {
+                insert_counts(&mut record, &state.counts);
+            }
             return Ok(Value::Object(record));
         }
         let complete = state.complete;
@@ -1126,6 +1128,44 @@ impl<R: Read + Seek> Scan<'_, R> {
         value.insert("issues".to_owned(), Value::Array(self.issues));
         Value::Object(value)
     }
+}
+
+/// Project a bounded summary without cloning the object payload.
+pub fn summarize(inventory: &Value) -> Value {
+    let mut summary = Map::new();
+    for field in [
+        "scope",
+        "slide_count",
+        "selection",
+        "limits",
+        "complete",
+        "issues",
+    ] {
+        summary.insert(field.into(), inventory[field].clone());
+    }
+    let slides = inventory["slides"]
+        .as_array()
+        .expect("inventory slides")
+        .iter()
+        .map(|slide| {
+            let mut record = Map::new();
+            for field in ["index", "slide_id", "part", "hidden", "complete"] {
+                record.insert(field.into(), slide[field].clone());
+            }
+            if slide["complete"] == true {
+                let mut counts = std::collections::BTreeMap::new();
+                for item in slide["objects"].as_array().expect("inventory objects") {
+                    *counts
+                        .entry(item["kind"].as_str().unwrap_or("unknown").to_owned())
+                        .or_default() += 1;
+                }
+                insert_counts(&mut record, &counts);
+            }
+            Value::Object(record)
+        })
+        .collect();
+    summary.insert("slides".into(), Value::Array(slides));
+    Value::Object(summary)
 }
 
 fn insert_counts(

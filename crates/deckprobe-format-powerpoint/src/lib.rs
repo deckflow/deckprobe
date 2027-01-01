@@ -338,20 +338,29 @@ impl FormatDriver for PowerPointDriver {
             Confidence::Exact,
             24,
         ));
-        paths.push(PathDescriptor::new(
+        for target in [
             slide_objects::SUMMARY,
-            &[slide_objects::SUMMARY],
-            ProbeLevel::Metadata,
-            Confidence::Exact,
-            10,
-        ));
-        for target in [slide_objects::TARGET, slide_motion::TARGET] {
+            slide_objects::TARGET,
+            slide_motion::TARGET,
+        ] {
+            let mut fields = vec![target];
+            if target == slide_objects::TARGET {
+                fields.push(slide_objects::SUMMARY)
+            }
+            // Never schedule an inventory just to answer a file-level question.
+            if request.targets.contains(target) && Self::slide_count_path(request) == "auto" {
+                fields.push("powerpoint.slide_count");
+            }
             paths.push(PathDescriptor::new(
                 target,
-                &[target],
+                &fields,
                 ProbeLevel::Metadata,
                 Confidence::Exact,
-                16,
+                if target == slide_objects::SUMMARY {
+                    10
+                } else {
+                    16
+                },
             ));
         }
         if Self::slide_count_path(request) == "app-properties" {
@@ -591,6 +600,32 @@ impl FormatDriver for PowerPointDriver {
                         request,
                         mode,
                     )?;
+                    let wanted = |field: &str| {
+                        request.targets.contains(field)
+                            || plan.piggyback_targets.iter().any(|v| v == field)
+                    };
+                    if mode == slide_objects::Mode::Objects && wanted(slide_objects::SUMMARY) {
+                        output.push(Evidence::resolved(
+                            slide_objects::SUMMARY,
+                            slide_objects::summarize(&value),
+                            Confidence::Exact,
+                            path,
+                            "selected slide drawing objects",
+                        ));
+                    }
+                    if Self::slide_count_path(request) == "auto"
+                        && wanted("powerpoint.slide_count")
+                        && let Some(count) = value["slide_count"].as_u64()
+                        && (count > 0 || value["complete"] == true)
+                    {
+                        output.push(Evidence::resolved(
+                            "powerpoint.slide_count",
+                            count,
+                            Confidence::Exact,
+                            path,
+                            "ppt/presentation.xml",
+                        ));
+                    }
                     output.push(Evidence::resolved(
                         mode.target(),
                         value,
