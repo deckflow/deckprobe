@@ -81,7 +81,11 @@ function wrap(json: unknown): EngineOutcome {
 function sdkOptions(request: ProbeRequest): Parameters<DeckProbeSdk["probeFile"]>[1] {
   const budget = request.budget;
   return {
+    ...(request.slides
+      ? { targets: ["slide_summary"], formatOptions: { "powerpoint.slides": request.slides } }
+      : {}),
     ...(request.targets ? { targets: request.targets } : {}),
+    ...(request.optional_targets ? { optionalTargets: request.optional_targets } : {}),
     ...(request.level ? { level: request.level } : {}),
     ...(request.min_confidence ? { minimumConfidence: request.min_confidence } : {}),
     ...(request.target_confidence ? { targetConfidence: request.target_confidence } : {}),

@@ -95,6 +95,12 @@ page count is the notable case — ask for `page_count` or `@structure` explicit
 PDF encryption needs the default `metadata` level: `@header` leaves it out, and
 `-l header -t encrypted` exits `1`. A missing flag never means the PDF is unencrypted.
 
+For PowerPoint, check `targets pptx` for `slide_summary`. When available, use
+`deckprobe --slides 3 --strict --view values deck.pptx` for picture, table, chart and object
+counts on slide 3. For details use `-t slide_objects -o slide_summary,slide_count --slides 3`.
+Check `selection.unavailable` and `complete` before quoting counts. Missing counts stay unknown.
+Use `-t author -o modified_at` for metadata or `-t application -o editing_minutes` for saved duration.
+
 A few inventories are explicit-only and never come from a preset: `slide_objects` and
 `slide_motion` (pptx, need `-O slides=N|N-M|all`), and `drawing_objects` (docx body by default;
 xlsx needs `-O sheet=N|NAME|all`). They list where objects sit and what they reference, not their

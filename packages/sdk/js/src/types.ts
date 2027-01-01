@@ -200,6 +200,10 @@ export interface TargetSpecReport {
   min_level: ProbeLevel;
   aliases: string[];
   schema: Record<string, unknown>;
+  query_scope?: "document" | "content" | "object";
+  explicit_only?: boolean;
+  required_options?: string[];
+  example_args?: string[];
   cost_class: "low" | "moderate" | "high";
   /** Whether the selected format has an execution path for this catalog target. */
   applicable: boolean;
@@ -248,6 +252,15 @@ export interface SlideObjectsValue {
   /** False when a selected slide, its objects, or their references could not be listed in full. */
   complete: boolean;
   issues: SlideObjectsIssue[];
+}
+
+/** Per-slide counts from powerpoint.slide_summary. Incomplete rows omit counts. */
+export interface SlideSummaryValue extends Pick<SlideObjectsValue, "scope" | "slide_count" | "selection" | "complete" | "issues"> {
+  limits: { max_objects: number; max_depth: number; max_output_bytes?: number; text_preview_chars?: number };
+  slides: Array<Pick<SlideObjectsSlide, "index" | "slide_id" | "part" | "hidden"> & (
+    | { complete: false }
+    | { complete: true; object_count: number; image_count: number; table_count: number; chart_count: number; by_kind: Record<string, number> }
+  )>;
 }
 
 export interface SlideObjectsSlide {

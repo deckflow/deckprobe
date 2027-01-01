@@ -9,6 +9,17 @@ import { ConfigError, ServerError } from "../src/errors.js";
 import { PDF_METADATA, PDF_MINIMAL, XLSX_BASIC } from "./helpers.js";
 
 describe("probeArgs", () => {
+  it("selects slide summaries and passes optional fields without extra targets", () => {
+    expect(probeArgs({ slides: "2-4", optional_targets: ["slide_count"] })).toEqual([
+      "--targets=slide_summary",
+      "--format-option=powerpoint.slides=2-4",
+      "--optional-targets=slide_count",
+    ]);
+    expect(probeArgs({ slides: "1", targets: ["slide_objects"] })).toEqual([
+      "--targets=slide_objects",
+      "--format-option=powerpoint.slides=1",
+    ]);
+  });
   it("emits nothing when nothing was asked for", () => {
     expect(probeArgs({})).toEqual([]);
   });

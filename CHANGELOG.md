@@ -4,6 +4,11 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+- Added PowerPoint slide summaries, selection shortcuts, typed discovery hints and MCP selection and optional targets.
+- Reused object scans for summaries and counts. Shared parsed OOXML properties now include saved editing minutes.
+- Auto slide counts prefer presentation order. Hidden counts follow slide relationships and leave the default preset to avoid an implicit scan of every slide.
+- Added an end-to-end benchmark and CLI regressions for malformed inputs, budgets, path reuse and incomplete selections.
+
 ## [2.9.3] - 2027-01-01
 
 ### Fixed

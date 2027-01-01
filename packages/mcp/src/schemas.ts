@@ -26,6 +26,17 @@ export const targetsSchema = z
       "explicitly.",
   );
 
+export const slidesSchema = z
+  .string()
+  .max(32)
+  .regex(/^(all|[1-9][0-9]*(-[1-9][0-9]*)?)$/)
+  .describe(
+    "PowerPoint slides in presentation order, e.g. 1, 2-4 or all. Defaults to slide_summary. Use slide_objects for details.",
+  );
+export const optionalTargetsSchema = targetsSchema.describe(
+  "Return only if already covered by a required path. Never starts another scan.",
+);
+
 export const budgetSchema = z
   .object({
     max_physical_bytes: z.number().int().positive().optional(),

@@ -110,6 +110,39 @@ mod tests {
     use crate::{Confidence, ProbeLevel};
 
     #[test]
+    fn prune_recomputes_cost_and_optional_coverage() {
+        let request = ProbeRequest {
+            targets: BTreeSet::from(["count".into(), "size".into()]),
+            optional_targets: BTreeSet::from(["extra".into()]),
+            level: ProbeLevel::Metadata,
+            minimum_confidence: Confidence::High,
+            target_confidence: BTreeMap::new(),
+            allow_piggyback: true,
+            format_options: BTreeMap::new(),
+        };
+        let paths = [
+            PathDescriptor::new(
+                "saved",
+                &["count", "extra"],
+                ProbeLevel::Metadata,
+                Confidence::High,
+                4,
+            ),
+            PathDescriptor::new(
+                "structure",
+                &["count", "size"],
+                ProbeLevel::Metadata,
+                Confidence::Exact,
+                12,
+            ),
+        ];
+        let plan = plan_paths(&request, &paths).unwrap();
+        assert_eq!(plan.paths, ["structure"]);
+        assert_eq!(plan.estimated_cost, 12);
+        assert!(plan.piggyback_targets.is_empty());
+    }
+
+    #[test]
     fn planner_prefers_shared_low_cost_path() {
         let request = ProbeRequest {
             targets: BTreeSet::from(["a".to_owned(), "b".to_owned()]),

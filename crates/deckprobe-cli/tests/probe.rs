@@ -21,17 +21,23 @@ fn package(args: &[&str], code: i32, slides: &str, body: &str, corrupt: bool) ->
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let mut z = ZipWriter::new(File::create_new(&path).unwrap());
-    for (name,xml) in [
-("[Content_Types].xml",r#"<Types><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>"#.into()),
-("docProps/core.xml","<coreProperties><creator>Alice</creator><modified>2026-01-01</modified></coreProperties>".into()),
-("docProps/app.xml",format!("<Properties><Slides>{slides}</Slides><Application>Test</Application><TotalTime>27</TotalTime></Properties>")),
-("ppt/presentation.xml",r#"<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.into()),
-("ppt/_rels/presentation.xml.rels",r#"<Relationships><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide7.xml"/></Relationships>"#.into()),
-("ppt/slides/slide7.xml",format!(r#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" show="0"><p:cSld><p:spTree>{body}</p:spTree></p:cSld></p:sld>"#))]{
-    let xml=if corrupt && name=="ppt/presentation.xml" {xml.replace("</p:presentation>","")}else{xml};
-    z.start_file(name,SimpleFileOptions::default()).unwrap();
-    z.write_all(xml.as_bytes()).unwrap();
-}
+    let entries = [
+        ("[Content_Types].xml", r#"<Types><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>"#.into()),
+        ("docProps/core.xml", "<coreProperties><creator>Alice</creator><modified>2026-01-01</modified></coreProperties>".into()),
+        ("docProps/app.xml", format!("<Properties><Slides>{slides}</Slides><Application>Test</Application><TotalTime>27</TotalTime></Properties>")),
+        ("ppt/presentation.xml", r#"<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.into()),
+        ("ppt/_rels/presentation.xml.rels", r#"<Relationships><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide7.xml"/></Relationships>"#.into()),
+        ("ppt/slides/slide7.xml", format!(r#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" show="0"><p:cSld><p:spTree>{body}</p:spTree></p:cSld></p:sld>"#)),
+    ];
+    for (name, xml) in entries {
+        let xml = if corrupt && name == "ppt/presentation.xml" {
+            xml.replace("</p:presentation>", "")
+        } else {
+            xml
+        };
+        z.start_file(name, SimpleFileOptions::default()).unwrap();
+        z.write_all(xml.as_bytes()).unwrap();
+    }
     drop(z.finish().unwrap());
     let out = Command::new(env!("CARGO_BIN_EXE_deckprobe"))
         .args(args)

@@ -10,6 +10,8 @@ import {
   budgetSchema,
   levelSchema,
   minConfidenceSchema,
+  optionalTargetsSchema,
+  slidesSchema,
   targetsSchema,
   viewSchema,
 } from "../schemas.js";
@@ -46,6 +48,8 @@ export function registerProbeBatch(server: McpServer, context: ToolContext): voi
           .max(maxBatch)
           .describe(`Document paths, at most ${maxBatch} per call. Literal paths only.`),
         targets: targetsSchema.optional(),
+        slides: slidesSchema.optional(),
+        optional_targets: optionalTargetsSchema.optional(),
         level: levelSchema.optional(),
         min_confidence: minConfidenceSchema.optional(),
         view: viewSchema.optional(),

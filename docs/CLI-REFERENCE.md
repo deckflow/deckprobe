@@ -179,7 +179,7 @@ consumers; those keys are omitted from the interactive examples below.
 | `@format` | Format-specific targets available at the active level |
 | `@all` | Every target available at the active level |
 
-Presets never include an explicit-only target such as
+Presets skip explicit-only targets including [`powerpoint.slide_summary`](#powerpoint-slide-summaries),
 [`powerpoint.slide_objects`](#powerpoint-slide-objects),
 [`powerpoint.slide_motion`](#powerpoint-slide-motion), or the
 [Word and Excel drawing placements](#word-and-excel-drawing-placements), whose
@@ -371,6 +371,27 @@ deckprobe -O repair_xref=safe -O max_objects=50000 report.pdf
 ```
 
 When the same option is repeated, the last value wins. Unknown options and values are rejected by the selected driver.
+
+## PowerPoint slide summaries
+
+```sh
+deckprobe targets pptx
+deckprobe --slides 3 deck.pptx
+deckprobe --slides 2-4 -t slide_summary -o slide_count --strict deck.pptx
+deckprobe --slides all -t slide_objects,slide_summary --plan deck.pptx
+```
+
+Discovery includes `query_scope` (document, content or object), `explicit_only`, and selection examples for PowerPoint. These scopes describe what you get. The independent `--level` controls resource limits. All examples above work at metadata level, with a 500 ms probe budget. Time checks are cooperative and exclude process startup.
+
+`--slides` selects one-based presentation order. With the default target set it requests `powerpoint.slide_summary`. Use `-O slides=3` with an explicit target for the equivalent driver option. The SDK accepts `targets: ["slide_summary"]` and `formatOptions: {"powerpoint.slides":"3"}`.
+
+Read `results["powerpoint.slide_summary"].value.slides`. Each complete row includes `index`, `hidden`, `object_count`, `image_count`, `table_count`, `chart_count` and `by_kind`. Groups and their children each count once. Pictures count placements, including repeated uses of the same image. Media, backgrounds and inherited artwork do not count as pictures. Only kinds present appear in `by_kind`. An incomplete row omits counts. A truncated scan or unavailable range makes a required summary partial (exit 5 with `--strict`). Check `selection.unavailable`, `complete` and `issues` even when requesting an optional summary.
+
+The summary scan skips slide relationships, layouts and media. When combined with objects it uses the inventory's results and limits. `-o` adds fields only from selected paths. For example, `-t author -o modified_at` shares core properties. `-t application -o editing_minutes` shares extended properties. Editing minutes are the total saved by the application.
+
+A standalone `slide_count` prefers the presentation list. If estimated remaining time, physical bytes or expanded bytes are insufficient, auto mode may substitute a saved statistic at High confidence. Estimates use ZIP entry sizes and a heuristic parsing allowance. `--plan` shows the initial plan, and a completed probe reports actual paths. Use `-C slide_count=exact` to forbid substitution, or `-O slide_count_path=app-properties` to pin the saved source. `hidden_slide_count` checks all slide roots, so request it explicitly or through a broad selector such as `@all`. The default probe no longer scans for it.
+
+Run `python3 scripts/bench_slides.py` after a release build to measure 30 warm runs per case on a synthetic 100-slide package. The timer includes process startup and JSON decoding.
 
 ## PowerPoint slide objects
 

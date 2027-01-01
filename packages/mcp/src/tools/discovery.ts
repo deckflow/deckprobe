@@ -33,6 +33,9 @@ const TARGET_FIELDS = [
   "value_type",
   "min_level",
   "cost_class",
+  "query_scope",
+  "explicit_only",
+  "required_options",
   "selectors",
 ] as const;
 

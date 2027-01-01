@@ -68,6 +68,16 @@ deckprobe -t slide_count ./deck.pptx
 
 Replace `./deck.pptx` with your file. JSON is the default. Read `results["powerpoint.slide_count"].value` only when that target is resolved. For a missing file, check the path and the nonzero exit status. See [the task guide](skills/deckprobe-count-slides/SKILL.md) for partial results.
 
+### Ask about a presentation
+
+```sh
+deckprobe -t author -o modified_at deck.pptx
+deckprobe --slides 3 --strict --view values deck.pptx
+deckprobe --slides 3 -t slide_objects -o slide_summary,slide_count deck.pptx
+```
+
+The first command shares a metadata read. The second counts pictures, charts, tables and other objects on slide 3. The third lists objects and reuses that scan for both counts. Check `status`, `complete` and `selection.unavailable` before using a count. See [slide summaries](docs/CLI-REFERENCE.md#powerpoint-slide-summaries) for scope and limits.
+
 ### Install from source
 
 Requires [Rust 1.88 or newer](https://www.rust-lang.org/tools/install) and Git.

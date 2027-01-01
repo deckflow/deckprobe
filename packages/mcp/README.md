@@ -226,3 +226,17 @@ rationale, including the alternatives that were rejected, is in
 ## License
 
 MIT. See [LICENSE](https://github.com/deckflow/deckprobe/blob/main/packages/mcp/LICENSE).
+
+
+### PowerPoint selection
+
+Use `list_targets` with `{"format":"pptx"}` to confirm that the active engine offers `slide_summary`.
+For a source build set `DECKPROBE_MCP_BIN` to the absolute path of the matching release binary.
+The bundled dependency may predate these targets.
+
+```json
+{"path":"/approved/deck.pptx","slides":"2-4","targets":["slide_objects"],"optional_targets":["slide_summary","slide_count"]}
+```
+
+Omit `targets` with `slides` to request counts only. Both `probe` and `probe_batch` accept these options.
+Check `complete`, `selection.unavailable` and per-slide completeness before using counts.
