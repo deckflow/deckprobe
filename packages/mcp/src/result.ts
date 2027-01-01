@@ -11,6 +11,8 @@ import { ServerError } from "./errors.js";
 const HINTS: Record<string, string> = {
   UNSUPPORTED_TARGET:
     "This format has no path for that target. Call list_targets with the file's format to see the valid names, aliases, and minimum levels.",
+  OFFICE_LOCK_FILE:
+    "Skip this temporary Office owner file. Probe the original document if available. Do not delete the lock file.",
   UNSUPPORTED_FORMAT:
     "DeckProbe could not identify a supported document in the input. Call list_formats for the supported set. Legacy XML iWork packages are rejected by design; only modern .key/.numbers/.pages are supported.",
   MALFORMED_INPUT:

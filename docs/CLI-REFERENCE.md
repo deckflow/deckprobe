@@ -376,6 +376,7 @@ deckprobe formats
 | No suffix | Empty `document.extension`, false `document.extension_matches`, and `EXTENSION_MISSING` |
 | `--require-extension-match` and an absent or incompatible suffix | `INVALID_REQUEST` (exit 1) |
 | `-f` / `--input-format` disagrees with the detected family or profile | `INVALID_REQUEST` (exit 1) |
+| Recognized Office owner record (often named `~$…`) | `OFFICE_LOCK_FILE` (exit 3). Skip this record and continue with the next input. Its presence does not prove that the document is currently open. |
 | Unknown bytes, generic ZIP, or unsupported profile | `UNSUPPORTED_FORMAT` (exit 3) |
 | Damaged recognized container, missing required part, or ambiguous document roots | `MALFORMED_INPUT` (exit 4) |
 | Insufficient detection budget | `BUDGET_EXCEEDED` (exit 4) |

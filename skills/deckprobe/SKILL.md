@@ -170,7 +170,7 @@ one: the path ran and the document simply does not record that fact.
 | `0` | Success | Parse stdout. Unresolved targets are allowed unless `--strict` |
 | `1` | Invalid request or unsupported target | You named a target this format has no path for. Run `deckprobe targets --format <fmt>` |
 | `2` | CLI syntax error, or the file is missing/unreadable | Fix the flags or the path |
-| `3` | Unsupported or unrecognized format | Check that the bytes are a supported document. Renaming cannot fix this |
+| `3` | Unsupported or unrecognized format | Skip `OFFICE_LOCK_FILE` records. Probe the original document if available. For `UNSUPPORTED_FORMAT`, check the input bytes |
 | `4` | Malformed input or budget exceeded | Genuinely damaged file, or raise `-b`/`-x`/`-e`/`-T`. See `references/limits.md` |
 | `5` | `--strict` and a target was unresolved | The report is on stdout; decide whether the missing target matters |
 | `6` | Internal failure | A bug. Report it |

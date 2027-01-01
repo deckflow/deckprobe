@@ -4,6 +4,9 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+- Report recognized Office owner records as `OFFICE_LOCK_FILE` (exit 3) without exposing owner data. A `~$` prefix alone never blocks a valid document.
+- Return unknown for incomplete PDF page trees. Recover inline xref subsections and large padding after the PDF end marker in safe repair mode.
+
 - Identify PDF, OOXML, iWork and legacy Office documents from content before planning. Renamed and anonymous inputs produce extension diagnostics. Unknown bytes and ambiguous containers fail without guessing from the name.
 - Use the package root relationship for the OOXML conformance signal. If the relationship is absent, report unknown.
 - Make stdin, JSONL payload and SDK byte names optional. Add `--require-extension-match` and `requireExtensionMatch` for callers that need a filename check. Keep `--input-format` as a separate content assertion.

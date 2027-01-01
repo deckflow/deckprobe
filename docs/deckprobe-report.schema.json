@@ -157,6 +157,7 @@
                     "UNSUPPORTED_TARGET",
                     "SOURCE_IO",
                     "UNSUPPORTED_FORMAT",
+                    "OFFICE_LOCK_FILE",
                     "MALFORMED_INPUT",
                     "BUDGET_EXCEEDED",
                     "PARSER_FAILURE"

@@ -8,6 +8,10 @@ pub enum DeckProbeError {
     BudgetExceeded(String),
     #[error("unsupported format: {0}")]
     UnsupportedFormat(String),
+    #[error(
+        "Office owner/lock file detected. Skip this temporary file and probe the original document."
+    )]
+    OfficeLockFile,
     #[error("unsupported target: {0}")]
     UnsupportedTarget(String),
     #[error("invalid request: {0}")]

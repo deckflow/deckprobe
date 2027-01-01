@@ -367,6 +367,7 @@ pub fn error_code(error: &DeckProbeError) -> &'static str {
     match error {
         DeckProbeError::Io(_) => "SOURCE_IO",
         DeckProbeError::BudgetExceeded(_) => "BUDGET_EXCEEDED",
+        DeckProbeError::OfficeLockFile => "OFFICE_LOCK_FILE",
         DeckProbeError::UnsupportedFormat(_) => "UNSUPPORTED_FORMAT",
         DeckProbeError::UnsupportedTarget(_) => "UNSUPPORTED_TARGET",
         DeckProbeError::InvalidRequest(_) => "INVALID_REQUEST",
@@ -379,7 +380,7 @@ pub fn error_exit_code(error: &DeckProbeError) -> u8 {
     match error {
         DeckProbeError::InvalidRequest(_) | DeckProbeError::UnsupportedTarget(_) => 1,
         DeckProbeError::Io(_) => 2,
-        DeckProbeError::UnsupportedFormat(_) => 3,
+        DeckProbeError::UnsupportedFormat(_) | DeckProbeError::OfficeLockFile => 3,
         DeckProbeError::MalformedInput(_) | DeckProbeError::BudgetExceeded(_) => 4,
         DeckProbeError::Parser(_) => 6,
     }

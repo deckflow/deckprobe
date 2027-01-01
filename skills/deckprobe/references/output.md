@@ -138,6 +138,7 @@ recovered, such as malformed JSON syntax.
 | `UNSUPPORTED_TARGET` | 1 |
 | `SOURCE_IO` | 2 |
 | `UNSUPPORTED_FORMAT` | 3 |
+| `OFFICE_LOCK_FILE` | 3 |
 | `MALFORMED_INPUT` | 4 |
 | `BUDGET_EXCEEDED` | 4 |
 | `PARSER_FAILURE` | 6 |

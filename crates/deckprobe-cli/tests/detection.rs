@@ -710,3 +710,43 @@ fn iwork_uses_root_messages_and_components_even_without_a_name() {
         ));
     }
 }
+
+#[test]
+fn office_owner_records_are_private_skippable_and_content_driven() {
+    for field in [54, 55] {
+        let mut record = vec![0x20; field * 3];
+        record[..6].copy_from_slice(b"\x05Alice");
+        record[field..field + 12].copy_from_slice(b"\x05\0A\0l\0i\0c\0e\0");
+        for name in ["~$example.xlsx", "upload", "file.bin"] {
+            assert!(matches!(
+                probe_bytes(name, &record[..], header()),
+                Err(DeckProbeError::OfficeLockFile)
+            ));
+        }
+        let batch = format!(
+            "{}\n{}",
+            json!({"name":"~$example.xlsx","data_base64":STANDARD.encode(&record)}),
+            json!({"name":"~$real.pdf","data_base64":STANDARD.encode(PDF)})
+        );
+        let rows = stdin(&["--jsonl", "-t", "format_profile"], batch.as_bytes(), 3);
+        assert_eq!(rows[0]["error"]["code"], "OFFICE_LOCK_FILE");
+        assert!(!rows[0].to_string().contains("Alice"));
+        assert_eq!(rows[1]["driver"]["profile"], "pdf");
+        record[field + 2] = b'Z';
+        assert!(matches!(
+            probe_bytes("~$fake.xlsx", record, header()),
+            Err(DeckProbeError::UnsupportedFormat(_))
+        ));
+    }
+    let mut non_ascii = vec![0; 162];
+    non_ascii[..5].copy_from_slice(&[4, 0xd6, 0xd0, 0xce, 0xc4]);
+    non_ascii[54..60].copy_from_slice(&[2, 0, 0x2d, 0x4e, 0x87, 0x65]);
+    assert!(matches!(
+        probe_bytes("~$example.docx", non_ascii, header()),
+        Err(DeckProbeError::OfficeLockFile)
+    ));
+    assert!(matches!(
+        probe_bytes("~$example.docx", vec![0; 162], header()),
+        Err(DeckProbeError::UnsupportedFormat(_))
+    ));
+}
