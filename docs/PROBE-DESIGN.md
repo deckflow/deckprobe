@@ -14,3 +14,11 @@ A successful expansion emits `BUDGET_EXPANDED` with the reason and limits. Inspe
 Raw stdin and base64 records must be buffered before planning. PDF candidates can use the same bounded transport ceiling. An explicit input-size cap still applies. The Node bounded runtime also has an independent input-size guard.
 
 PowerPoint uses a different adaptation. When only a count is requested, the driver compares the remaining budget with the estimated cost of the presentation structure and saved properties. The confidence threshold and any explicit path selection constrain this choice.
+
+## PDF access evidence
+
+`security.encrypted` reports the trailer marker. `security.password_protected` reports whether opening requires a password. `pdf.page_tree_readable` reports whether a page traversal succeeded without supplied credentials. No field grants permissions to print, copy or modify the document.
+
+When the primary reader cannot answer a requested page or password question on an encrypted PDF, native and WASM builds can use the same [Hayro reader](https://docs.rs/hayro-syntax/0.6.0/hayro_syntax/struct.Pdf.html#method.new) through its ordinary open API. The `pdf.compatibility` path shares the input buffer. It runs at most once, on at most 16 MiB, subject to the object limit and a remaining time estimate of 2 ms plus 1 ms per started 128 KiB. The engine checks time again after parsing. Neither parser offers a preemptive time or memory limit.
+
+The fallback accepts only a positive page count matching both the root declaration and traversal. A confirmed password requirement leaves the page count unknown. An inconclusive read leaves unresolved fields unknown. Compatibility evidence does not populate unrelated metadata or security scans.

@@ -563,7 +563,9 @@ path; request those explicitly or through `@structure`.
 
 ## Supported formats
 
-The CLI reports **45 applicable targets for PPTX**, **40 for XLSX**, **37 for DOCX** and **34 for PDF** in this source build. These counts include shared metadata fields and explicit inventories. They describe available queries across probe levels. Individual files can omit values.
+For PDFs, use `deckprobe -t encrypted,password_protected,page_tree_readable,page_count input.pdf`. An encrypted file may open without credentials. A verified page count says nothing about printing or copying permissions. See [PDF evidence](docs/PROBE-DESIGN.md#pdf-access-evidence).
+
+The CLI reports **45 applicable targets for PPTX**, **40 for XLSX**, **37 for DOCX** and **35 for PDF** in this source build. These counts include shared metadata fields and explicit inventories. They describe available queries across probe levels. Individual files can omit values.
 
 ```sh
 deckprobe formats

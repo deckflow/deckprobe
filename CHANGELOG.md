@@ -4,6 +4,7 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+- Separate PDF encryption, password requirements and verified page access. Add `pdf.page_tree_readable` and a bounded `pdf.compatibility` path shared by native and WASM builds.
 - Reserve the remaining bytes of a full PDF automatically on default metadata plans, up to 128 MiB and 900 ms with a shared budget. Explicit limits take precedence.
 
 - Report recognized Office owner records as `OFFICE_LOCK_FILE` (exit 3) without exposing owner data. A `~$` prefix alone never blocks a valid document.

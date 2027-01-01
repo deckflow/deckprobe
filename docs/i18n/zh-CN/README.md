@@ -89,7 +89,7 @@ python3 scripts/bench_slides.py
 
 | 格式 | 可查询字段数 | 示例 |
 | --- | ---: | --- |
-| PDF | 34 | 页数、链接、附件、签名 |
+| PDF | 35 | 页数、链接、附件、签名 |
 | DOCX | 37 | 段落、表格、批注、图形位置 |
 | XLSX | 40 | 工作表、可见性、图表、数据透视表 |
 | PPTX | 45 | 逐页统计、对象层级、动画 |
@@ -105,6 +105,10 @@ deckprobe --slides 3 -t slide_motion deck.pptx
 ```
 
 ## 如何判断结果是否可靠
+
+PDF 的加密标记、打开是否需要密码、页树能否读取是三个独立信号。无法确认的页数保持未知。
+
+`deckprobe -t encrypted,password_protected,page_tree_readable,page_count input.pdf`
 
 [四条设计原则](../../../docs/PROBE-DESIGN.md)包括在时间预算内优先保证可靠性、按文件与内容及对象分层查询、复用探测路径、自适应与渐进式探测。需要完整读取 PDF 时，默认元数据预算可从 16 MiB、500 毫秒按需扩展至最多 128 MiB、900 毫秒。手动指定的限制优先。
 

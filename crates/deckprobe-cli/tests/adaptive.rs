@@ -35,19 +35,20 @@ fn full_input_reservation_is_selective_and_respects_overrides() {
         ..Default::default()
     };
     let probe = |options| probe_bytes("upload.pdf", bytes.clone(), options);
-    let report = probe(request.clone()).unwrap();
-    assert_eq!(report.execution.actual_cost.physical_bytes_read, len);
-    assert_eq!(report.diagnostics[0].code, "BUDGET_EXPANDED");
-    assert_eq!(report.results["pdf.page_count"].value.as_ref().unwrap(), 1);
-    let timed = probe(ProbeOptions {
+    // Debug builds can spend over 500 ms scanning the synthetic 16 MiB
+    // comment. Test the default clock separately without timing a parser.
+    let report = probe(ProbeOptions {
         budget: BudgetOverrides {
-            timeout_ms: Some(1500),
+            timeout_ms: Some(10000),
             ..Default::default()
         },
         ..request.clone()
     })
     .unwrap();
-    assert!(timed.diagnostics[0].message.contains("1500 ms"));
+    assert_eq!(report.execution.actual_cost.physical_bytes_read, len);
+    assert_eq!(report.diagnostics[0].code, "BUDGET_EXPANDED");
+    assert!(report.diagnostics[0].message.contains("10000 ms"));
+    assert_eq!(report.results["pdf.page_count"].value.as_ref().unwrap(), 1);
     for limit in [8, len - 1] {
         assert!(matches!(
             probe(ProbeOptions {
@@ -103,6 +104,13 @@ fn automatic_ceiling_and_explicit_timeout_are_hard_limits() {
         targets: vec!["page_count".into()],
         ..Default::default()
     };
+    let mut small = deckprobe_core::ProbeContext::from_source(
+        Sparse(16 * 1024 * 1024 + 1),
+        deckprobe_core::Budget::for_level(ProbeLevel::Metadata),
+    )
+    .unwrap();
+    small.reserve_full_input(&opts).unwrap();
+    assert_eq!(small.budget().timeout.as_millis(), 501);
     let err =
         deckprobe_engine::probe_source(Sparse(AUTO_READ_LIMIT + 1), opts.clone()).unwrap_err();
     assert!(matches!(err, DeckProbeError::BudgetExceeded(_)));

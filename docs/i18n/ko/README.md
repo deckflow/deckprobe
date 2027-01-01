@@ -89,7 +89,7 @@ python3 scripts/bench_slides.py
 
 | 형식 | 조회 가능 항목 수 | 예시 |
 | --- | ---: | --- |
-| PDF | 34 | 페이지 수, 링크, 첨부 파일, 서명 |
+| PDF | 35 | 페이지 수, 링크, 첨부 파일, 서명 |
 | DOCX | 37 | 단락, 표, 메모, 그리기 개체 위치 |
 | XLSX | 40 | 시트, 표시 상태, 차트, 피벗 테이블 |
 | PPTX | 45 | 슬라이드별 통계, 개체 계층, 애니메이션 |
@@ -105,6 +105,10 @@ deckprobe --slides 3 -t slide_motion deck.pptx
 ```
 
 ## 결과 해석
+
+PDF 암호화 여부, 열기 암호 필요 여부, 페이지 트리 읽기 가능 여부를 따로 확인할 수 있습니다. 확인할 수 없는 페이지 수는 미상으로 남습니다.
+
+`deckprobe -t encrypted,password_protected,page_tree_readable,page_count input.pdf`
 
 [네 가지 설계 원칙](../../../docs/PROBE-DESIGN.md)은 시간 내 신뢰도 확보, 세 단계의 조회, 읽기 결과 재사용, 점진적 예산 조정입니다. PDF 전체가 필요한 경우 기본 메타데이터 예산을 16 MiB 및 500밀리초에서 최대 128 MiB 및 900밀리초까지 늘립니다. 직접 지정한 한도가 우선합니다.
 

@@ -1,0 +1,102 @@
+// Blank one-page PDFs made with PyMuPDF, AES-256, permissions=0 and
+// random owner credentials. Only locked.pdf requires a user password.
+use deckprobe_core::ProbeOptions;
+use deckprobe_engine::probe_bytes;
+use serde_json::json;
+
+const RESTRICTED: &[u8] = include_bytes!("fixtures/restricted.pdf");
+const LOCKED: &[u8] = include_bytes!("fixtures/locked.pdf");
+
+#[test]
+fn encryption_and_page_access_are_independent() {
+    for (bytes, locked) in [(LOCKED, true), (RESTRICTED, false)] {
+        let report = probe_bytes(
+            "anonymous",
+            bytes,
+            ProbeOptions {
+                targets: [
+                    "encrypted",
+                    "password_protected",
+                    "page_count",
+                    "page_tree_readable",
+                ]
+                .map(String::from)
+                .to_vec(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            report.execution.actual_cost.physical_bytes_read,
+            bytes.len() as u64
+        );
+        assert_eq!(
+            report
+                .execution
+                .paths
+                .iter()
+                .filter(|s| s.as_str() == "pdf.compatibility")
+                .count(),
+            1
+        );
+        for (k, v) in [
+            ("security.encrypted", true),
+            ("security.password_protected", locked),
+            ("pdf.page_tree_readable", !locked),
+        ] {
+            assert_eq!(report.results[k].value, Some(json!(v)));
+        }
+        assert_eq!(
+            report.results["pdf.page_count"].value,
+            (!locked).then(|| json!(1))
+        );
+    }
+}
+
+#[test]
+fn encryption_flag_alone_needs_no_second_parser() {
+    let report = probe_bytes(
+        "fake.docx",
+        RESTRICTED,
+        ProbeOptions {
+            targets: vec!["encrypted".into()],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.execution.paths, ["pdf.document_structure"]);
+    assert_eq!(
+        report.results["security.encrypted"].value,
+        Some(json!(true))
+    );
+}
+
+#[test]
+fn inconsistent_restricted_tree_stays_unknown() {
+    let mut broken = RESTRICTED.to_vec();
+    let marker = b"/Count 1";
+    let index = broken
+        .windows(marker.len())
+        .position(|s| s == marker)
+        .unwrap();
+    broken[index + marker.len() - 1] = b'2';
+    let report = probe_bytes(
+        "broken.pdf",
+        broken,
+        ProbeOptions {
+            targets: vec!["page_tree_readable".into(), "page_count".into()],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        report
+            .execution
+            .paths
+            .iter()
+            .any(|s| s == "pdf.compatibility")
+    );
+    for k in ["pdf.page_tree_readable", "pdf.page_count"] {
+        assert!(report.results[k].value.is_none());
+    }
+}

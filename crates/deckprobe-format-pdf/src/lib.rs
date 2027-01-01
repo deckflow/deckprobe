@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use deckprobe_core::{
     Confidence, DeckProbeError, Evidence, ExecutionPlan, FormatDriver, FormatProfile, OptionSpec,
@@ -45,6 +46,13 @@ impl PdfDriver {
                 "pdf.page_count",
                 "Page tree leaf count",
                 "u64|null",
+                Format,
+                Metadata,
+            ),
+            TargetSpec::new(
+                "pdf.page_tree_readable",
+                "Page tree verified without user credentials",
+                "bool|null",
                 Format,
                 Metadata,
             ),
@@ -251,6 +259,7 @@ impl FormatDriver for PdfDriver {
                 &[
                     "security.encrypted",
                     "security.has_macros",
+                    "pdf.page_tree_readable",
                     "pdf.page_count",
                     "pdf.object_count",
                     "pdf.xref_type",
@@ -313,6 +322,20 @@ impl FormatDriver for PdfDriver {
             }
         }
         Ok(())
+    }
+
+    fn execute_adaptive(
+        &self,
+        context: &mut ProbeContext,
+        request: &ProbeRequest,
+        plan: &mut ExecutionPlan,
+    ) -> Result<Vec<Evidence>> {
+        let evidence = self.execute(context, request, plan)?;
+        if evidence.iter().any(|e| e.path == COMPAT) {
+            plan.paths.push(COMPAT.into());
+            plan.estimated_cost += 100;
+        }
+        Ok(evidence)
     }
 
     fn execute(
@@ -388,7 +411,10 @@ impl FormatDriver for PdfDriver {
                             path,
                             "PDF does not contain Office VBA projects",
                         ),
-                        match checked_page_count(&session.document) {
+                        match document_content_available(&session.document)
+                            .then(|| checked_page_count(&session.document))
+                            .flatten()
+                        {
                             Some(count) => Evidence::resolved(
                                 "pdf.page_count",
                                 json!(count),
@@ -435,7 +461,9 @@ impl FormatDriver for PdfDriver {
                 }
                 "pdf.info_dictionary" => {
                     let session = session.as_ref().expect("PDF session");
-                    let info = info_dictionary(&session.document);
+                    let info = document_content_available(&session.document)
+                        .then(|| info_dictionary(&session.document))
+                        .flatten();
                     for (target, key) in [
                         ("document.title", b"Title".as_slice()),
                         ("document.subject", b"Subject".as_slice()),
@@ -480,6 +508,10 @@ impl FormatDriver for PdfDriver {
                 }
             }
         }
+        if let Some(session) = session {
+            session.verify_access(context, request, &mut output)?;
+        }
+        context.check_time()?;
         Ok(output)
     }
 }
@@ -521,13 +553,137 @@ fn checked_page_count(document: &Document) -> Option<usize> {
 }
 
 struct PdfSession {
-    bytes: Vec<u8>,
+    bytes: Rc<Vec<u8>>,
+    max_objects: usize,
     document: Document,
     repaired: bool,
     repair_source: &'static str,
 }
 
+const COMPAT: &str = "pdf.compatibility";
+
+// A second parser must agree with the declared count. Never treat an
+// empty or partially readable encrypted tree as proof of zero pages.
+#[derive(Debug, PartialEq)]
+enum Access {
+    Verified(usize),
+    Locked,
+    Unknown,
+}
+
+fn compatibility_access(bytes: Rc<Vec<u8>>, limit: usize) -> Access {
+    use hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
+    match Pdf::new(bytes) {
+        Ok(pdf) => compatible_count(&pdf, limit).map_or(Access::Unknown, Access::Verified),
+        Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected)) => Access::Locked,
+        Err(_) => Access::Unknown,
+    }
+}
+
+fn compatible_count(pdf: &hayro_syntax::Pdf, limit: usize) -> Option<usize> {
+    use hayro_syntax::object::Dict;
+
+    if pdf.len() > limit {
+        return None;
+    }
+    let xref = pdf.xref();
+    let catalog = xref.get::<Dict<'_>>(xref.root_id())?;
+    let pages = catalog.get::<Dict<'_>>(b"Pages")?;
+    let count = usize::try_from(pages.get::<i32>(b"Count")?).ok()?;
+    (count > 0 && count <= limit && count == pdf.pages().len()).then_some(count)
+}
+
 impl PdfSession {
+    fn verify_access(
+        &self,
+        context: &ProbeContext,
+        request: &ProbeRequest,
+        output: &mut Vec<Evidence>,
+    ) -> Result<()> {
+        const PASSWORD: &str = "security.password_protected";
+        const COUNT: &str = "pdf.page_count";
+        const TREE: &str = "pdf.page_tree_readable";
+        let password = output.iter().find(|e| e.target == PASSWORD);
+        let mut locked = password
+            .and_then(|e| e.value.as_ref())
+            .and_then(|v| v.as_bool());
+        let mut readable = output
+            .iter()
+            .any(|e| e.target == COUNT && e.value.is_some());
+        let mut path = "pdf.document_structure";
+        let needs_count = request.targets.contains(COUNT) || request.targets.contains(TREE);
+        let needs_password = password.is_some() && locked.is_none();
+        if self.document.trailer.get(b"Encrypt").is_ok()
+            && locked != Some(true)
+            && ((needs_count && !readable) || needs_password)
+            && self.bytes.len() <= 16 * 1024 * 1024
+            && self.document.reference_table.entries.len() <= self.max_objects
+        {
+            context.check_time()?;
+            let remaining = context.budget().timeout.as_secs_f64() * 1000.0
+                - context.cost_snapshot(true).elapsed_ms.unwrap_or_default();
+            if remaining >= 2.0 + self.bytes.len().div_ceil(128 * 1024) as f64 {
+                path = COMPAT;
+                let access = compatibility_access(self.bytes.clone(), self.max_objects);
+                let count = match access {
+                    Access::Verified(n) => {
+                        locked = Some(false);
+                        Some(n)
+                    }
+                    Access::Locked => {
+                        locked = Some(true);
+                        None
+                    }
+                    Access::Unknown => None,
+                };
+                for e in output
+                    .iter_mut()
+                    .filter(|e| (e.target == COUNT || e.target == PASSWORD) && e.value.is_none())
+                {
+                    let value = if e.target == COUNT {
+                        count.map(|x| json!(x))
+                    } else {
+                        locked.map(|x| json!(x))
+                    };
+                    if let Some(value) = value {
+                        *e = Evidence::resolved(
+                            e.target.clone(),
+                            value,
+                            Confidence::Exact,
+                            path,
+                            if access == Access::Locked {
+                                "hayro-syntax requires a password"
+                            } else {
+                                "hayro-syntax opened without supplied credentials and verified /Count against page traversal"
+                            },
+                        );
+                    } else {
+                        e.path = path.into();
+                    }
+                }
+                readable |= count.is_some();
+            }
+        }
+        if output.iter().any(|e| e.target == COUNT) {
+            output.push(if readable || locked == Some(true) {
+                Evidence::resolved(
+                    TREE,
+                    readable,
+                    Confidence::Exact,
+                    path,
+                    if readable {
+                        "Verified PDF page tree"
+                    } else {
+                        "PDF requires credentials"
+                    },
+                )
+            } else {
+                Evidence::unresolved(TREE, deckprobe_core::TargetStatus::Unknown, path)
+            });
+        }
+        Ok(())
+    }
+
     fn open(context: &mut ProbeContext, request: &ProbeRequest) -> Result<Self> {
         let max_objects = request
             .format_options
@@ -568,7 +724,8 @@ impl PdfSession {
             )));
         }
         Ok(Self {
-            bytes,
+            bytes: Rc::new(bytes),
+            max_objects,
             document,
             repaired,
             repair_source,
@@ -734,7 +891,7 @@ fn push_optional_evidence(
 }
 
 fn password_protection_evidence(document: &Document, path: &str) -> Evidence {
-    if !document.is_encrypted() {
+    if document.trailer.get(b"Encrypt").is_err() {
         return Evidence::resolved(
             "security.password_protected",
             false,
@@ -769,7 +926,7 @@ fn password_protection_evidence(document: &Document, path: &str) -> Evidence {
 }
 
 fn document_content_available(document: &Document) -> bool {
-    !document.is_encrypted() || document.encryption_state.is_some()
+    document.trailer.get(b"Encrypt").is_err() || document.encryption_state.is_some()
 }
 
 fn scan_document_features(document: &Document) -> PdfFeatureScan {
