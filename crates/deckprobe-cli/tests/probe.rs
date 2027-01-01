@@ -126,3 +126,15 @@ fn visibility_follows_relationships() {
     );
     assert_eq!(bad["status"], "partial");
 }
+const GROUP: &str = r#"<p:grpSp><p:pic/><p:pic/><p:sp/></p:grpSp>"#;
+#[test]
+fn content_counts() {
+    let d = sample(&["-t", "slide_summary", "-O", "slides=1"], 0, "1", GROUP);
+    let s = &d["results"]["powerpoint.slide_summary"]["value"]["slides"][0];
+    assert_eq!(s["image_count"], 2);
+    assert_eq!(s["object_count"], 4);
+    assert_eq!(s["table_count"], 0);
+    assert_eq!(s["hidden"], true);
+    assert!(s.get("objects").is_none());
+    probe(&["-t", "slide_summary"], 1);
+}

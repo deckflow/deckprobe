@@ -25,6 +25,7 @@ use serde_json::{Map, Value, json};
 
 use crate::slide_motion;
 
+pub const SUMMARY: &str = "powerpoint.slide_summary";
 pub const VISIBILITY: &str = "powerpoint.hidden_slide_count";
 pub const TARGET: &str = "powerpoint.slide_objects";
 pub const SLIDES_OPTION: &str = "powerpoint.slides";
@@ -41,6 +42,7 @@ const PRESENTATION_PART: &str = "ppt/presentation.xml";
 /// Which inventory a scan produces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    Summary,
     Visibility,
     Objects,
     Motion,
@@ -49,6 +51,7 @@ pub enum Mode {
 impl Mode {
     pub fn target(self) -> &'static str {
         match self {
+            Self::Summary => SUMMARY,
             Self::Visibility => VISIBILITY,
             Self::Objects => TARGET,
             Self::Motion => slide_motion::TARGET,
@@ -150,7 +153,7 @@ pub fn inventory<R: Read + Seek>(
             .get(PREVIEW_OPTION)
             .and_then(|value| parse_preview_chars(value))
             .unwrap_or(0),
-        Mode::Motion | Mode::Visibility => 0,
+        Mode::Motion | Mode::Visibility | Mode::Summary => 0,
     };
 
     let entries = session
@@ -380,6 +383,7 @@ struct SlideState<'s> {
     layout: Option<String>,
     seen_ids: HashMap<String, u32>,
     ordinal: u32,
+    counts: std::collections::BTreeMap<String, usize>,
     objects: Vec<Value>,
     complete: bool,
 }
@@ -500,7 +504,7 @@ impl<R: Read + Seek> Scan<'_, R> {
         record.insert("part".to_owned(), json!(part));
         record.insert("hidden".to_owned(), Value::Null);
         match self.mode {
-            Mode::Visibility => {}
+            Mode::Summary | Mode::Visibility => {}
             Mode::Objects => {
                 record.insert("layout_part".to_owned(), Value::Null);
                 record.insert("object_count".to_owned(), json!(0));
@@ -629,7 +633,12 @@ impl<R: Read + Seek> Scan<'_, R> {
             return Ok(Value::Object(record));
         }
 
-        let Some(relationships) = self.relationships(&part, Some(index), true)? else {
+        let rels = if self.mode == Mode::Summary {
+            Some(Vec::new())
+        } else {
+            self.relationships(&part, Some(index), true)?
+        };
+        let Some(relationships) = rels else {
             self.issue(
                 "not_scanned",
                 "the scan stopped before the slide's relationships",
@@ -653,6 +662,7 @@ impl<R: Read + Seek> Scan<'_, R> {
             layout,
             seen_ids: HashMap::new(),
             ordinal: 0,
+            counts: Default::default(),
             objects: Vec::new(),
             complete: true,
         };
@@ -661,6 +671,20 @@ impl<R: Read + Seek> Scan<'_, R> {
             .and_then(|common| common.child(Ns::P, "spTree"))
         {
             self.walk(&mut state, tree_root, None, 0)?;
+        } else {
+            self.issue(
+                "missing_shape_tree",
+                "no slide shape tree",
+                Some(index),
+                Some(&part),
+            );
+            state.complete = false;
+        }
+        if self.mode == Mode::Summary {
+            record.remove("layout_part");
+            record.insert("complete".into(), json!(state.complete));
+            insert_counts(&mut record, &state.counts);
+            return Ok(Value::Object(record));
         }
         let complete = state.complete;
         let objects = state.objects;
@@ -702,7 +726,16 @@ impl<R: Read + Seek> Scan<'_, R> {
                 state.complete = false;
                 return Ok(());
             }
-            let key = self.object(state, node, parent_key, depth, z_order)?;
+            let key = if self.mode == Mode::Summary {
+                let app = non_visual_properties(node).and_then(|n| n.child_named("nvPr"));
+                *state
+                    .counts
+                    .entry(object_kind(node, app).into())
+                    .or_default() += 1;
+                String::new()
+            } else {
+                self.object(state, node, parent_key, depth, z_order)?
+            };
             if node.is(Ns::P, "grpSp") {
                 if depth + 1 >= MAX_DEPTH {
                     if !drawing_children(node).is_empty() {
@@ -1073,6 +1106,7 @@ impl<R: Read + Seek> Scan<'_, R> {
         value.insert(
             "limits".to_owned(),
             match self.mode {
+                Mode::Summary => json!({"max_objects":MAX_OBJECTS,"max_depth":MAX_DEPTH}),
                 Mode::Visibility => json!({}),
                 Mode::Objects => json!({
                     "max_objects": MAX_OBJECTS,
@@ -1092,6 +1126,24 @@ impl<R: Read + Seek> Scan<'_, R> {
         value.insert("issues".to_owned(), Value::Array(self.issues));
         Value::Object(value)
     }
+}
+
+fn insert_counts(
+    record: &mut Map<String, Value>,
+    counts: &std::collections::BTreeMap<String, usize>,
+) {
+    record.insert("object_count".into(), json!(counts.values().sum::<usize>()));
+    for (field, kind) in [
+        ("image_count", "picture"),
+        ("table_count", "table"),
+        ("chart_count", "chart"),
+    ] {
+        record.insert(
+            field.into(),
+            json!(counts.get(kind).copied().unwrap_or_default()),
+        );
+    }
+    record.insert("by_kind".into(), json!(counts));
 }
 
 pub(crate) fn non_visual_properties(node: &Node) -> Option<&Node> {

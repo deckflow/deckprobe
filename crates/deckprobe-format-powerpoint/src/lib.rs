@@ -121,6 +121,13 @@ impl PowerPointDriver {
                 Metadata,
             ),
             TargetSpec::new(
+                slide_objects::SUMMARY,
+                "Per-slide object, image, table and chart counts by kind (requires -O slides=N, N-M or all)",
+                "object|null",
+                Format,
+                Metadata,
+            ),
+            TargetSpec::new(
                 slide_objects::TARGET,
                 "Per-slide drawing objects: identity, group tree, placement and part references (explicit only; needs -O slides=N, N-M or all)",
                 "object|null",
@@ -206,6 +213,7 @@ impl FormatDriver for PowerPointDriver {
 
     fn explicit_targets(&self) -> BTreeSet<String> {
         BTreeSet::from([
+            slide_objects::SUMMARY.to_owned(),
             slide_objects::TARGET.to_owned(),
             slide_motion::TARGET.to_owned(),
         ])
@@ -329,6 +337,13 @@ impl FormatDriver for PowerPointDriver {
             ProbeLevel::Metadata,
             Confidence::Exact,
             24,
+        ));
+        paths.push(PathDescriptor::new(
+            slide_objects::SUMMARY,
+            &[slide_objects::SUMMARY],
+            ProbeLevel::Metadata,
+            Confidence::Exact,
+            10,
         ));
         for target in [slide_objects::TARGET, slide_motion::TARGET] {
             paths.push(PathDescriptor::new(
@@ -562,8 +577,10 @@ impl FormatDriver for PowerPointDriver {
                         Evidence::unresolved(path, deckprobe_core::TargetStatus::Unknown, path)
                     });
                 }
-                slide_objects::TARGET | slide_motion::TARGET => {
-                    let mode = if path == slide_objects::TARGET {
+                slide_objects::SUMMARY | slide_objects::TARGET | slide_motion::TARGET => {
+                    let mode = if path == slide_objects::SUMMARY {
+                        slide_objects::Mode::Summary
+                    } else if path == slide_objects::TARGET {
                         slide_objects::Mode::Objects
                     } else {
                         slide_objects::Mode::Motion
