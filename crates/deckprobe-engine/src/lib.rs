@@ -66,12 +66,12 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
     };
     driver.validate_options(&request)?;
     let paths = driver.paths(&request)?;
-    let plan = plan_paths(&request, &paths)?;
+    let mut plan = plan_paths(&request, &paths)?;
 
     let evidence = if options.plan_only {
         Vec::new()
     } else {
-        driver.execute(&mut context, &request, &plan)?
+        driver.execute_adaptive(&mut context, &request, &mut plan)?
     };
     let displayed_targets = request
         .targets

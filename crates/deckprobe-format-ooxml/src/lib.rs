@@ -335,6 +335,30 @@ impl<R: Read + Seek> OoxmlSession<R> {
         Ok(self.properties[name].clone())
     }
 
+    /// Soft estimate for alternative paths. Reader limits remain authoritative.
+    pub fn fits(&mut self, context: &ProbeContext, name: &str) -> bool {
+        if self.text_cache.contains_key(name) {
+            return true;
+        }
+        let Ok(entry) = self.archive.by_name(name) else {
+            return false;
+        };
+        let cost = context.cost_snapshot(true);
+        let budget = context.budget();
+        // Reserve 1 ms per 64 KiB parsed and 1 ms per 128 KiB read.
+        let reserve =
+            entry.size().div_ceil(65536) as f64 + entry.compressed_size().div_ceil(131072) as f64;
+        entry.size()
+            <= budget
+                .max_expanded_bytes
+                .saturating_sub(cost.expanded_bytes)
+            && entry.compressed_size()
+                <= budget
+                    .max_physical_bytes
+                    .saturating_sub(cost.physical_bytes_read)
+            && cost.elapsed_ms.unwrap_or_default() + reserve <= budget.timeout.as_secs_f64() * 1000.
+    }
+
     pub fn read_text(&mut self, context: &ProbeContext, name: &str) -> Result<Option<String>> {
         if let Some(value) = self.text_cache.get(name) {
             return Ok(Some(value.clone()));

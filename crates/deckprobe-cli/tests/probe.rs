@@ -83,3 +83,34 @@ fn editing_time_shares_app_properties() {
         serde_json::json!(["ooxml.app_properties"])
     );
 }
+#[test]
+fn count_policy() {
+    for stat in ["9", ""] {
+        let d = sample(&["-t", "slide_count"], 0, stat, "");
+        assert_eq!(d["results"]["powerpoint.slide_count"]["value"], 1);
+    }
+    let d = probe(&["-t", "slide_count", "--max-expanded-bytes", "320"], 0);
+    assert_eq!(d["results"]["powerpoint.slide_count"]["value"], 9);
+    assert_eq!(d["execution"]["paths"][0], "powerpoint.app_statistics");
+    probe(
+        &[
+            "-t",
+            "slide_count",
+            "--max-expanded-bytes",
+            "320",
+            "--minimum-confidence",
+            "exact",
+        ],
+        4,
+    );
+    let pinned = probe(
+        &[
+            "-t",
+            "slide_count,slide_size",
+            "-O",
+            "slide_count_path=app-properties",
+        ],
+        0,
+    );
+    assert_eq!(pinned["results"]["powerpoint.slide_count"]["value"], 9);
+}

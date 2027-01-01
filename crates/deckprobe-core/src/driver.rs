@@ -56,6 +56,16 @@ pub trait FormatDriver {
 
     fn paths(&self, request: &ProbeRequest) -> Result<Vec<PathDescriptor>>;
     fn validate_options(&self, request: &ProbeRequest) -> Result<()>;
+    /// Drivers can revise a plan after inspecting container sizes. The
+    /// report must describe the paths actually run, including substitutions.
+    fn execute_adaptive(
+        &self,
+        context: &mut ProbeContext,
+        request: &ProbeRequest,
+        plan: &mut ExecutionPlan,
+    ) -> Result<Vec<Evidence>> {
+        self.execute(context, request, plan)
+    }
     fn execute(
         &self,
         context: &mut ProbeContext,

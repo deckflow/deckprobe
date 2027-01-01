@@ -333,7 +333,7 @@ impl FormatDriver for PowerPointDriver {
                 16,
             ));
         }
-        if matches!(Self::slide_count_path(request), "auto" | "app-properties") {
+        if Self::slide_count_path(request) == "app-properties" {
             paths.push(PathDescriptor::new(
                 "powerpoint.app_statistics",
                 &["powerpoint.slide_count"],
@@ -342,16 +342,19 @@ impl FormatDriver for PowerPointDriver {
                 4,
             ));
         }
-        if matches!(Self::slide_count_path(request), "auto" | "presentation-xml") {
+        {
+            let mut fields = vec![
+                "powerpoint.hidden_slide_count",
+                "powerpoint.slide_size",
+                "powerpoint.aspect_ratio",
+                "powerpoint.orientation",
+            ];
+            if Self::slide_count_path(request) != "app-properties" {
+                fields.push("powerpoint.slide_count")
+            }
             paths.push(PathDescriptor::new(
                 "powerpoint.presentation_xml",
-                &[
-                    "powerpoint.slide_count",
-                    "powerpoint.hidden_slide_count",
-                    "powerpoint.slide_size",
-                    "powerpoint.aspect_ratio",
-                    "powerpoint.orientation",
-                ],
+                &fields,
                 ProbeLevel::Metadata,
                 Confidence::Exact,
                 12,
@@ -391,11 +394,32 @@ impl FormatDriver for PowerPointDriver {
         request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
+        self.execute_adaptive(context, request, &mut plan.clone())
+    }
+    fn execute_adaptive(
+        &self,
+        context: &mut ProbeContext,
+        request: &ProbeRequest,
+        plan: &mut ExecutionPlan,
+    ) -> Result<Vec<Evidence>> {
         let mut session = Some(OoxmlSession::open(context)?);
         session
             .as_mut()
             .expect("package session")
             .validate_profile(context, &self.profile)?;
+        let package = session.as_mut().expect("package session");
+        if plan.paths == ["powerpoint.presentation_xml"]
+            && request.targets.len() == 1
+            && request.targets.contains("powerpoint.slide_count")
+            && Self::slide_count_path(request) == "auto"
+            && request.minimum_confidence_for("powerpoint.slide_count") <= Confidence::High
+            && !package.fits(context, "ppt/presentation.xml")
+            && package.fits(context, "docProps/app.xml")
+        {
+            plan.paths = vec!["powerpoint.app_statistics".into()];
+            plan.estimated_cost = 4;
+            plan.piggyback_targets.clear();
+        }
         let mut output = Vec::new();
         for path in &plan.paths {
             context.check_time()?;
@@ -575,13 +599,15 @@ impl FormatDriver for PowerPointDriver {
                             })
                         })
                         .count();
-                    output.push(Evidence::resolved(
-                        "powerpoint.slide_count",
-                        json!(slides.len()),
-                        Confidence::Exact,
-                        path,
-                        "ppt/presentation.xml",
-                    ));
+                    if Self::slide_count_path(request) != "app-properties" {
+                        output.push(Evidence::resolved(
+                            "powerpoint.slide_count",
+                            json!(slides.len()),
+                            Confidence::Exact,
+                            path,
+                            "ppt/presentation.xml",
+                        ));
+                    }
                     output.push(Evidence::resolved(
                         "powerpoint.hidden_slide_count",
                         json!(hidden),
