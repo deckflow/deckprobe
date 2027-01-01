@@ -5,7 +5,6 @@ use crate::{DeckProbeError, ExecutionPlan, PathDescriptor, ProbeRequest, Result}
 pub fn plan_paths(request: &ProbeRequest, paths: &[PathDescriptor]) -> Result<ExecutionPlan> {
     let mut uncovered = request.targets.clone();
     let mut selected = Vec::new();
-    let mut estimated_cost = 0;
 
     while !uncovered.is_empty() {
         let mut candidates: Vec<(&PathDescriptor, BTreeSet<String>)> = paths
@@ -30,19 +29,41 @@ pub fn plan_paths(request: &ProbeRequest, paths: &[PathDescriptor]) -> Result<Ex
         }
 
         candidates.sort_by(|(left, left_covered), (right, right_covered)| {
-            let left_score = left.estimated_cost / left_covered.len() as u64;
-            let right_score = right.estimated_cost / right_covered.len() as u64;
-            left_score
-                .cmp(&right_score)
+            // Compare ratios exactly, even when both would round to zero.
+            (u128::from(left.estimated_cost) * right_covered.len() as u128)
+                .cmp(&(u128::from(right.estimated_cost) * left_covered.len() as u128))
                 .then_with(|| right.confidence.cmp(&left.confidence))
                 .then_with(|| left.id.cmp(&right.id))
         });
 
         let (path, covered) = candidates.remove(0);
         uncovered.retain(|target| !covered.contains(target));
-        estimated_cost += path.estimated_cost;
-        selected.push(path.id.clone());
+        selected.push(path);
     }
+    // A later choice may cover every required field of an earlier path.
+    // Optional fields never justify an extra read.
+    for i in (0..selected.len()).rev() {
+        let candidate = selected[i];
+        if candidate
+            .targets
+            .iter()
+            .filter(|t| request.targets.contains(*t))
+            .all(|t| {
+                selected.iter().enumerate().any(|(j, p)| {
+                    j != i && p.confidence >= candidate.confidence && p.targets.contains(t)
+                })
+            })
+        {
+            selected.remove(i);
+        }
+    }
+    let estimated_cost = selected
+        .iter()
+        .fold(0u64, |total, p| total.saturating_add(p.estimated_cost));
+    let selected = selected
+        .into_iter()
+        .map(|p| p.id.clone())
+        .collect::<Vec<_>>();
 
     let unresolved_targets = uncovered.into_iter().collect::<Vec<_>>();
     if selected.is_empty()

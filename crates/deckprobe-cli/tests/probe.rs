@@ -65,3 +65,12 @@ fn limits_and_errors() {
         "partial"
     );
 }
+#[test]
+fn shared_plan() {
+    let d = probe(&["-t", "slide_count,slide_size", "--plan"], 0);
+    assert_eq!(
+        d["execution"]["paths"],
+        serde_json::json!(["powerpoint.presentation_xml"])
+    );
+    assert_eq!(d["execution"]["estimated_cost"], 12);
+}
