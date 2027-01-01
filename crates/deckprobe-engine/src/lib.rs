@@ -879,6 +879,20 @@ fn merge_results(
             .iter()
             .filter(|(target, _)| request.targets.contains(*target))
         {
+            // Keep usable rows, but never present a truncated summary as a
+            // complete answer to a counting question.
+            if target == "powerpoint.slide_summary"
+                && let Some(value) = &result.value
+            {
+                let missing = !value["selection"]["unavailable"].is_null();
+                if missing {
+                    diagnostics.push(Diagnostic{level:"warning".into(),code:"SLIDES_UNAVAILABLE".into(),message:"requested range exceeds the presentation; inspect selection.unavailable".into()});
+                }
+                if missing || value["complete"] != true {
+                    unsatisfied.push(target.clone());
+                    continue;
+                }
+            }
             let minimum_confidence = request.minimum_confidence_for(target);
             let has_value = matches!(
                 result.status,

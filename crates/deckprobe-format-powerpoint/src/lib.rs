@@ -8,11 +8,11 @@ use deckprobe_core::{
     PathDescriptor, ProbeContext, ProbeLevel, ProbeRequest, Result, TargetScope, TargetSpec,
     common_target_specs,
 };
+use deckprobe_format_ooxml::tree::{Node, Ns, TreeError, parse_tree};
 use deckprobe_format_ooxml::{
     OoxmlSession, app_properties_targets, common_path_targets, core_properties_targets,
-    count_unique_parts, deep_security_targets, elements_at_path_with_attributes,
-    first_element_attributes, identity_path_evidence, inventory_targets, office_target_specs,
-    package_security_targets, readability_security_targets, run_common_path,
+    count_unique_parts, deep_security_targets, identity_path_evidence, inventory_targets,
+    office_target_specs, package_security_targets, readability_security_targets, run_common_path,
 };
 use serde_json::json;
 
@@ -669,20 +669,37 @@ impl FormatDriver for PowerPointDriver {
                         })?;
                     // Only the canonical p:presentation/p:sldIdLst lists slides.
                     // Section lists (p14:sectionLst) reference the same IDs again.
-                    let slides = elements_at_path_with_attributes(
-                        &xml,
-                        &["presentation", "sldidlst", "sldid"],
-                    );
+                    let root = parse_tree(&xml, &mut || {
+                        context.check_time().err().map(|e| e.to_string())
+                    })
+                    .map_err(|e| match e {
+                        TreeError::Budget(m) | TreeError::TooLarge(m) => {
+                            DeckProbeError::BudgetExceeded(m)
+                        }
+                        TreeError::Malformed(m) => DeckProbeError::MalformedInput(m),
+                    })?;
+                    if !root.is(Ns::P, "presentation") {
+                        return Err(DeckProbeError::MalformedInput(
+                            "expected presentation root".into(),
+                        ));
+                    }
+                    let count = root.child(Ns::P, "sldIdLst").map_or(0, |list| {
+                        list.children
+                            .iter()
+                            .filter(|n| n.is(Ns::P, "sldId"))
+                            .count()
+                    });
+                    context.check_time()?;
                     if Self::slide_count_path(request) != "app-properties" {
                         output.push(Evidence::resolved(
                             "powerpoint.slide_count",
-                            json!(slides.len()),
+                            json!(count),
                             Confidence::Exact,
                             path,
                             "ppt/presentation.xml",
                         ));
                     }
-                    match first_element_attributes(&xml, "sldsz").and_then(parse_slide_size) {
+                    match root.child(Ns::P, "sldSz").and_then(parse_slide_size) {
                         Some((width, height)) => {
                             let divisor = gcd(width, height).max(1);
                             let orientation = match width.cmp(&height) {
@@ -754,11 +771,10 @@ fn count_parts(names: &[String], prefix: &str, suffix: &str) -> usize {
         .count()
 }
 
-fn parse_slide_size(attributes: std::collections::BTreeMap<String, String>) -> Option<(u64, u64)> {
-    Some((
-        attributes.get("cx")?.parse().ok()?,
-        attributes.get("cy")?.parse().ok()?,
-    ))
+fn parse_slide_size(size: &Node) -> Option<(u64, u64)> {
+    let width = size.attr("cx")?.parse().ok()?;
+    let height = size.attr("cy")?.parse().ok()?;
+    (width > 0 && height > 0).then_some((width, height))
 }
 
 fn gcd(mut left: u64, mut right: u64) -> u64 {

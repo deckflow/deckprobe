@@ -11,6 +11,9 @@ fn probe(args: &[&str], code: i32) -> Value {
     sample(args, code, "9", "")
 }
 fn sample(args: &[&str], code: i32, slides: &str, body: &str) -> Value {
+    package(args, code, slides, body, false)
+}
+fn package(args: &[&str], code: i32, slides: &str, body: &str, corrupt: bool) -> Value {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let path = std::env::temp_dir().join(format!(
         "deckprobe-{}-{}.pptx",
@@ -25,7 +28,9 @@ fn sample(args: &[&str], code: i32, slides: &str, body: &str) -> Value {
 ("ppt/presentation.xml",r#"<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.into()),
 ("ppt/_rels/presentation.xml.rels",r#"<Relationships><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide7.xml"/></Relationships>"#.into()),
 ("ppt/slides/slide7.xml",format!(r#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" show="0"><p:cSld><p:spTree>{body}</p:spTree></p:cSld></p:sld>"#))]{
-z.start_file(name,SimpleFileOptions::default()).unwrap();z.write_all(xml.as_bytes()).unwrap();
+    let xml=if corrupt && name=="ppt/presentation.xml" {xml.replace("</p:presentation>","")}else{xml};
+    z.start_file(name,SimpleFileOptions::default()).unwrap();
+    z.write_all(xml.as_bytes()).unwrap();
 }
     drop(z.finish().unwrap());
     let out = Command::new(env!("CARGO_BIN_EXE_deckprobe"))
@@ -197,4 +202,18 @@ fn discovery_and_shortcuts() {
     probe(&["--slides", "0"], 1);
     probe(&["--slides", "1", "-O", "slides=2"], 1);
     probe(&["-t", "slide_summary", "--plan"], 1);
+}
+#[test]
+fn incomplete_is_not_zero() {
+    let d = probe(&["--slides", "2", "--strict"], 5);
+    assert_eq!(d["status"], "partial");
+    assert_eq!(d["diagnostics"][0]["code"], "SLIDES_UNAVAILABLE");
+    let d = sample(&["--slides", "1", "--strict"], 5, "1", "<truncated>");
+    assert!(
+        d["results"]["powerpoint.slide_summary"]["value"]["slides"][0]
+            .get("image_count")
+            .is_none()
+    );
+    let d = package(&["-t", "slide_count"], 4, "9", "", true);
+    assert_eq!(d["error"]["code"], "MALFORMED_INPUT");
 }
