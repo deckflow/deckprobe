@@ -53,6 +53,21 @@ if (slides?.status === "resolved") console.log(slides.value);
 else console.error("Slide count unavailable", slides?.status);
 ```
 
+### Vite
+
+The Vite dev server needs `deckprobe` left out of dependency pre-bundling. Otherwise it cannot find the WebAssembly file and the Worker fails to load. Production builds are not affected.
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  optimizeDeps: { exclude: ["deckprobe"] },
+});
+```
+
+See the [bundler notes](https://github.com/deckflow/deckprobe/tree/main/packages/sdk/js#bundlers) for error messages, other bundlers, CDN and CSP setups.
+
 ## License
 
 Licensed under the [Apache License 2.0](https://github.com/deckflow/deckprobe/blob/main/LICENSE). See [NOTICE](https://github.com/deckflow/deckprobe/blob/main/NOTICE) for

@@ -24,14 +24,14 @@ These are available for PDF, OOXML, and iWork alike. `min_level` in parentheses.
 `extension`, `extension_matches`. All `header`, all cheap.
 
 **Metadata** (all `metadata`) — `title`, `subject`, `author`, `keywords`, `description`, `created_at`,
-`modified_at`, `application`, `application_version`, `language`, `locale`. Each is nullable; a null
-value means the field is genuinely absent, not that the probe failed.
+`modified_at`, `application`, `application_version`, `language`, `locale`. A field the document does
+not record comes back as `unknown` with no `value`.
 
 **Security**
 
 | Alias | Level | Type | Notes |
 | --- | --- | --- | --- |
-| `encrypted` | header | bool | Cheapest security signal there is |
+| `encrypted` | header | bool | Cheapest security signal there is. PDF answers it at `metadata`, not `header` |
 | `has_macros` (`macros`) | metadata | bool | |
 | `password_protected` | metadata | bool\|null | |
 | `has_digital_signature` | metadata | bool | |

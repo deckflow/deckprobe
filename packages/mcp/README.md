@@ -99,7 +99,7 @@ Schema bundled with the running engine.
 
 | Preset | Expands to |
 | --- | --- |
-| `@header` | Container identity only — format, size, extension match, encryption flag |
+| `@header` | Container identity only — format, size, extension match, encryption flag (not for PDF) |
 | `@summary` | Identity, common metadata, and primary structure |
 | `@security` | Encryption, macros, signatures, external references, active content |
 | `@structure` | Format-owned counts, names, and dimensions |

@@ -4,6 +4,20 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+## [2.9.3] - 2027-01-01
+
+### Fixed
+
+- The bundled agent skill runs the CLI as `npx -y deckprobe` again. Without `-y`, npx waits for a confirmation in a terminal and the agent hangs.
+- The bundled skill again tells agents to stop when DeckProbe is unavailable instead of parsing the document by hand.
+- The bundled skill and CLI reference say what a missing title or author looks like (`unknown`, no value) and that PDF encryption needs the `metadata` level.
+- The `deckprobe` README on npm covers the Vite setup again. The Worker error message points there.
+- `deckprobe install --help` and the CLI reference name the skill to select (`--skill deckprobe`), now that the repository carries two.
+
+### Changed
+
+- Document the `--json` flag in the CLI reference.
+
 ## [2.9.2] - 2026-12-31
 
 ### Changed

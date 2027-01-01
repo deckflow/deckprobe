@@ -60,8 +60,11 @@ Only `resolved` and `estimated` carry `value`. `confidence` is `none` \| `low` \
 
 Distinguish carefully:
 
-- `"value": null` on a `resolved` result — the field exists and is empty. That is an answer.
-- `status: "unknown"` — the probe could not answer. Not the same thing.
+- `status: "unknown"` — usually the document does not record this fact, such as a title nobody set.
+  There is no `value`.
+- `"value": null` on a `resolved` result — also an answer. Word reports missing saved statistics this
+  way.
+- `budget_exceeded` or `failed` — the probe could not answer.
 
 ### `execution`
 

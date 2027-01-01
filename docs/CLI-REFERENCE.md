@@ -109,6 +109,7 @@ schema_version  tool_version  status  input  driver  results  execution  diagnos
   unresolved targets, and any zero-additional-path `piggyback_targets`.
 - `diagnostics` contains structured warnings produced while planning or probing.
 - `--pretty` changes whitespace only; it works before or after the `formats` and `targets` subcommands.
+- `--json` states the default explicitly and changes nothing. `completion` and `generate` still write shell or roff source.
 - Failures use `status: "error"` and an `error` object containing stable `code`, `message`, and `exit_code` fields.
 - Default reports are deterministic: `actual_cost` includes byte and seek counters but omits wall-clock time. `--telemetry` opts into `elapsed_ms`.
 - With `--strict`, DeckProbe still writes the complete report to standard output, then exits with status `5` if any requested target is unresolved.
@@ -322,8 +323,9 @@ active driver actually supports.
 | `failed` | no | The path errored |
 | `planned` | no | `--plan-only` only |
 
-Distinguish `"value": null` on a `resolved` result — the field exists and is empty, which is an
-answer — from `status: "unknown"`, where the probe could not answer.
+A title or author the document does not record is `unknown` with no `value`. A `resolved` result
+with `"value": null` is also an answer; Word reports missing saved statistics this way. Only
+`budget_exceeded` and `failed` mean the probe could not answer.
 
 Use `--strict` when an unresolved target must fail the command; it exits `5` and still writes the
 full report.
@@ -719,7 +721,7 @@ DeckProbe deliberately does not track the full ecosystem of agent directories. F
 this table, use `--dir`, or install through the skills CLI, which maintains a much larger table:
 
 ```bash
-npx skills add deckflow/deckprobe -a <agent>
+npx skills add deckflow/deckprobe --skill deckprobe -a <agent>
 ```
 
 ### Receipt and overwrite policy
@@ -766,8 +768,9 @@ Exit statuses follow the table below: `1` for a refused overwrite, a missing `--
 write failure.
 
 The skill this installs is the same content published at `github.com/deckflow/deckprobe`, so
-`npx skills add deckflow/deckprobe` and `/plugin marketplace add deckflow/deckprobe` deliver
-identical bytes.
+`npx skills add deckflow/deckprobe --skill deckprobe` delivers identical bytes. The Claude Code
+plugin carries the same copy plus the repository's `deckprobe-count-slides` skill, which this
+command does not install.
 
 ## Exit status
 

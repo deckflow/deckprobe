@@ -158,7 +158,7 @@ rm -rf .claude/skills/deckprobe
 ```
 
 The skills CLI and plugin install instructions. Install the native CLI or run it using
-`npx deckprobe` with permission to download the package. For a client with local MCP support,
+`npx -y deckprobe` with permission to download the package. For a client with local MCP support,
 [configure the server](../packages/mcp/README.md#install) with an approved input directory.
 
 ## Upgrade, custom location, and uninstall

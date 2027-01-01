@@ -282,7 +282,7 @@ enum Command {
     },
     /// Install DeckProbe support files for coding agents, shells, and man(1).
     #[command(
-        long_about = "Install DeckProbe support files into an agent, shell, or documentation directory.\n\nWith no artifact flag the default set is installed, which today is --skills. Every run writes one JSON receipt to standard output naming the resolved directories and what happened to each file. Re-running is safe: a file whose contents already match is reported as unchanged and is not rewritten.\n\nThe agent skill is the same content published at github.com/deckflow/deckprobe, so 'npx skills add deckflow/deckprobe' installs identical bytes for agents this command does not cover.",
+        long_about = "Install DeckProbe support files into an agent, shell, or documentation directory.\n\nWith no artifact flag the default set is installed, which today is --skills. Every run writes one JSON receipt to standard output naming the resolved directories and what happened to each file. Re-running is safe: a file whose contents already match is reported as unchanged and is not rewritten.\n\nThe agent skill is the same content published at github.com/deckflow/deckprobe, so 'npx skills add deckflow/deckprobe --skill deckprobe' installs identical bytes for agents this command does not cover.",
         after_long_help = "EXAMPLES:\n  Install the agent skill for every agent already present in this project:\n    deckprobe install\n\n  Preview without writing anything:\n    deckprobe install --skills --dry-run --pretty\n\n  Install for one agent, personal scope:\n    deckprobe install --skills --agent claude --global\n\n  Install into an explicit skills directory:\n    deckprobe install --skills --dir ./.claude/skills\n\n  Install man pages and one shell's completions:\n    deckprobe install --man --global\n    deckprobe install --completions zsh --dir ~/.zfunc"
     )]
     Install {
@@ -307,7 +307,7 @@ enum Command {
             action = clap::ArgAction::Append,
             value_name = "AGENT",
             conflicts_with = "dir",
-            long_help = "Agent whose skills directory receives the skill. Repeatable and comma-separated.\n\n'auto' (the default) selects every agent whose directory already exists at the chosen scope and falls back to the vendor-neutral 'agents' layout when none does. 'all' selects every agent. The resolved list always appears in the JSON receipt, and --dry-run previews it.\n\nAgents outside this list are served by --dir, or by 'npx skills add deckflow/deckprobe -a <agent>'."
+            long_help = "Agent whose skills directory receives the skill. Repeatable and comma-separated.\n\n'auto' (the default) selects every agent whose directory already exists at the chosen scope and falls back to the vendor-neutral 'agents' layout when none does. 'all' selects every agent. The resolved list always appears in the JSON receipt, and --dry-run previews it.\n\nAgents outside this list are served by --dir, or by 'npx skills add deckflow/deckprobe --skill deckprobe -a <agent>'."
         )]
         agent: Vec<install::AgentTarget>,
 

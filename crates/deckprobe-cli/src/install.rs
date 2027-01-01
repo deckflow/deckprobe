@@ -4,9 +4,10 @@
 //! The agent skill is embedded from `skills/deckprobe/` at compile time, the same
 //! way the engine embeds the report schema from `docs/`. That makes the repository
 //! tree the single source of truth for every distribution channel: `deckprobe
-//! install --skills`, `npx skills add deckflow/deckprobe`, and the Claude Code
-//! plugin all deliver identical bytes. It also means a release tree that forgot to
-//! ship `skills/` fails to compile instead of publishing a broken installer.
+//! install --skills`, `npx skills add deckflow/deckprobe --skill deckprobe`, and
+//! the Claude Code plugin all deliver identical bytes. It also means a release tree
+//! that forgot to ship `skills/` fails to compile instead of publishing a broken
+//! installer. Other skills in the repository are not embedded.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

@@ -83,8 +83,9 @@ deckprobe -l d -t has_digital_signature,signature_count --view values contract.p
 deckprobe -t title,author,application,created_at,modified_at --view values --pretty report.docx
 ```
 
-A `null` value means the field is absent from the document, not that the probe failed. An *unresolved*
-target — listed in `execution.unresolved_targets` — is the "probe could not answer" case.
+A field the document does not record has status `unknown`. With `--view values` it is missing from
+`values` and listed in `unresolved_targets`. Report it as "not recorded", not as a failed probe. Drop
+`--view values` to tell `unknown` from `budget_exceeded` or `failed`.
 
 ## Bulk work
 

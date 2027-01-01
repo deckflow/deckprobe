@@ -47,9 +47,11 @@ is true, report the error. For `probe_batch`, request `view: "report"` and check
 to work around a restriction.
 
 **CLI.** Run `deckprobe --version`. If the CLI is missing and package downloads are permitted,
-use `npx deckprobe` in place of `deckprobe` in the commands below. Installing an agent skill
-alone does not install the CLI. If neither interface is available, explain the
-[installation options](https://github.com/deckflow/deckprobe/blob/main/docs/INSTALLATION.md).
+use `npx -y deckprobe` in place of `deckprobe` in the commands below. Without `-y`, npx waits for
+a confirmation in a terminal. Installing an agent skill alone does not install the CLI. If neither
+interface is available, explain the
+[installation options](https://github.com/deckflow/deckprobe/blob/main/docs/INSTALLATION.md) and
+stop. Do not unzip the package, grep its XML or parse PDF bytes by hand instead.
 
 ## 2. The shape of every call
 
@@ -77,7 +79,7 @@ presets. It is repeatable and comma-separated: `-t @header,title,page_count`.
 
 | Selector | Expands to |
 | --- | --- |
-| `@header` | Container identity only — format, size, extension match, encryption flag |
+| `@header` | Container identity only — format, size, extension match, encryption flag (not for PDF) |
 | `@default` | The driver's defaults for the active level. Used when `-t` is omitted |
 | `@summary` | Identity, common metadata, and primary structure |
 | `@security` | Encryption, macros, signatures, external references, active content |
@@ -89,6 +91,9 @@ presets. It is repeatable and comma-separated: `-t @header,title,page_count`.
 
 `@summary` deliberately omits a statistic the current driver can only get from a full-file read. PDF
 page count is the notable case — ask for `page_count` or `@structure` explicitly.
+
+PDF encryption needs the default `metadata` level: `@header` leaves it out, and
+`-l header -t encrypted` exits `1`. A missing flag never means the PDF is unencrypted.
 
 A few inventories are explicit-only and never come from a preset: `slide_objects` and
 `slide_motion` (pptx, need `-O slides=N|N-M|all`), and `drawing_objects` (docx body by default;

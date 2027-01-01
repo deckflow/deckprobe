@@ -15,6 +15,8 @@ deckprobe targets pptx
 deckprobe -t slide_count -C slide_count=exact "./deck.pptx"
 ```
 
+If `deckprobe` is not installed and package downloads are permitted, run `npx -y deckprobe` instead. If neither works, say so and stop.
+
 The default confidence can accept a saved statistic. Requesting `exact` reads the slide list in `ppt/presentation.xml`. Keep the full report to verify the source.
 
 ## Local MCP
