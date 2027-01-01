@@ -384,20 +384,35 @@ impl FormatDriver for PdfDriver {
                             path,
                             "PDF does not contain Office VBA projects",
                         ),
-                        Evidence::resolved(
-                            "pdf.page_count",
-                            json!(session.document.get_pages().len()),
-                            Confidence::Exact,
-                            path,
-                            "PDF page tree",
-                        ),
-                        Evidence::resolved(
-                            "pdf.object_count",
-                            json!(session.document.objects.len()),
-                            Confidence::Exact,
-                            path,
-                            "PDF xref/object map",
-                        ),
+                        match checked_page_count(&session.document) {
+                            Some(count) => Evidence::resolved(
+                                "pdf.page_count",
+                                json!(count),
+                                Confidence::Exact,
+                                path,
+                                "PDF page tree",
+                            ),
+                            None => Evidence::unresolved(
+                                "pdf.page_count",
+                                deckprobe_core::TargetStatus::Unknown,
+                                path,
+                            ),
+                        },
+                        if encrypted && session.document.catalog().is_err() {
+                            Evidence::unresolved(
+                                "pdf.object_count",
+                                deckprobe_core::TargetStatus::Unknown,
+                                path,
+                            )
+                        } else {
+                            Evidence::resolved(
+                                "pdf.object_count",
+                                json!(session.document.objects.len()),
+                                Confidence::Exact,
+                                path,
+                                "PDF xref/object map",
+                            )
+                        },
                         Evidence::resolved(
                             "pdf.xref_type",
                             detect_xref_type(&session.bytes),
@@ -463,6 +478,42 @@ impl FormatDriver for PdfDriver {
         }
         Ok(output)
     }
+}
+
+// lopdf's page iterator skips unreadable children. Only claim an exact
+// count after visiting every reachable node, including empty page trees.
+fn checked_page_count(document: &Document) -> Option<usize> {
+    let root = document
+        .catalog()
+        .ok()?
+        .get(b"Pages")
+        .ok()?
+        .as_reference()
+        .ok()?;
+    let mut pending = vec![root];
+    let mut visited = BTreeSet::new();
+    let mut count = 0;
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id) {
+            return None;
+        }
+        let node = document.get_dictionary(id).ok()?;
+        match node.get(b"Type").ok()?.as_name().ok()? {
+            b"Page" if id != root => count += 1,
+            b"Pages" => {
+                let (_, kids) = document.dereference(node.get(b"Kids").ok()?).ok()?;
+                let kids = kids.as_array().ok()?;
+                if visited.len() + pending.len() + kids.len() > document.objects.len() {
+                    return None;
+                }
+                for kid in kids {
+                    pending.push(kid.as_reference().ok()?);
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(count)
 }
 
 struct PdfSession {
@@ -913,8 +964,35 @@ fn catalog_dictionary(document: &Document) -> Option<&Dictionary> {
 }
 
 fn normalize_xref_lines(bytes: &[u8]) -> Vec<u8> {
+    // Ignore padding only after a complete EOF marker. Keep all bytes
+    // when a non-padding suffix could contain an incremental update.
+    let end = bytes
+        .iter()
+        .rposition(|b| !b.is_ascii_whitespace() && *b != 0)
+        .map_or(0, |i| i + 1);
+    let bytes = if bytes[..end].ends_with(b"%%EOF") && bytes.len() - end > 1024 {
+        &bytes[..end]
+    } else {
+        bytes
+    };
+    // Some producers put the first subsection on the xref keyword line.
+    // Replace one separator in place only at the declared startxref offset.
+    let offset = bytes
+        .windows(9)
+        .rposition(|s| s == b"startxref")
+        .and_then(|index| {
+            let digits = bytes[index + 9..]
+                .split(|b| b.is_ascii_whitespace())
+                .find(|s| !s.is_empty())?;
+            std::str::from_utf8(digits).ok()?.parse::<usize>().ok()
+        });
     let mut output = Vec::with_capacity(bytes.len());
-    let mut start = 0;
+    let Some(mut start) =
+        offset.filter(|&pos| bytes.get(pos..).is_some_and(|s| s.starts_with(b"xref")))
+    else {
+        return bytes.to_vec();
+    };
+    output.extend_from_slice(&bytes[..start]);
     let mut in_xref = false;
     while start < bytes.len() {
         let end = bytes[start..]
@@ -927,13 +1005,21 @@ fn normalize_xref_lines(bytes: &[u8]) -> Vec<u8> {
         }
         let line = &bytes[start..content_end];
         let trimmed = trim_ascii(line);
-        if trimmed == b"xref" {
+        let inline = offset == Some(start)
+            && line.starts_with(b"xref ")
+            && line.get(5).is_some_and(u8::is_ascii_digit);
+        if trimmed == b"xref" || inline {
             in_xref = true;
         } else if trimmed == b"trailer" {
             in_xref = false;
         }
-        output.extend_from_slice(line);
-        if in_xref && is_short_xref_entry(trimmed) {
+        if inline {
+            output.extend_from_slice(b"xref\n");
+            output.extend_from_slice(&line[5..]);
+        } else {
+            output.extend_from_slice(line);
+        }
+        if in_xref && is_short_xref_entry(line) && end - content_end == 1 {
             output.push(b' ');
         }
         output.extend_from_slice(&bytes[content_end..end]);
@@ -1188,6 +1274,38 @@ mod tests {
         let normalized = normalize_xref_lines(&pdf);
         let document = Document::load_mem(&normalized).unwrap();
         assert_eq!(document.get_pages().len(), 0);
+    }
+
+    #[test]
+    fn recovery_handles_inline_subsections_and_padding_without_editing_payloads() {
+        let mut pdf = b"%PDF-1.4\n% xref 0 3\n".to_vec();
+        let catalog = pdf.len();
+        pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+        let pages = pdf.len();
+        pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n");
+        // A bare CR before xref is also a valid PDF line ending.
+        *pdf.last_mut().unwrap() = b'\r';
+        let offset = pdf.len();
+        pdf.extend_from_slice(format!("xref 0 3\r\n0000000000 65535 f\r\n{catalog:010} 00000 n\r\n{pages:010} 00000 n\r\ntrailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF").as_bytes());
+        pdf.resize(pdf.len() + 200_000, 0);
+        let recovered = normalize_xref_lines(&pdf);
+        assert_eq!(&recovered[..offset], &pdf[..offset]);
+        let mut doc = Document::load_mem(&recovered).unwrap();
+        assert_eq!(checked_page_count(&doc), Some(0));
+        doc.get_dictionary_mut((2, 0))
+            .unwrap()
+            .set("Kids", Object::Array(vec![Object::Reference((3, 0))]));
+        assert_eq!(checked_page_count(&doc), None);
+        doc.objects.insert(
+            (3, 0),
+            Object::Dictionary(lopdf::dictionary! {"Type"=>"Page"}),
+        );
+        assert_eq!(checked_page_count(&doc), Some(1));
+        doc.get_dictionary_mut((2, 0))
+            .unwrap()
+            .set("Kids", Object::Array(vec![Object::Reference((2, 0))]));
+        assert_eq!(checked_page_count(&doc), None);
+        assert_eq!(checked_page_count(&Document::new()), None);
     }
 
     #[test]
