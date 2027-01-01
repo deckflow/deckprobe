@@ -64,6 +64,15 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
         allow_piggyback: options.allow_piggyback,
         format_options: resolve_format_options(&options.format_options, &*driver)?,
     };
+    if driver.id() == "powerpoint"
+        && !request.format_options.contains_key("powerpoint.slides")
+        && !request.targets.is_disjoint(&driver.explicit_targets())
+    {
+        return Err(DeckProbeError::InvalidRequest(
+            "select slides with --slides 1, --slides 1-3 or --slides all (SDK: powerpoint.slides)"
+                .into(),
+        ));
+    }
     driver.validate_options(&request)?;
     let paths = driver.paths(&request)?;
     let mut plan = plan_paths(&request, &paths)?;
@@ -197,6 +206,7 @@ pub fn targets_report(format: &str) -> Result<Value> {
     for (alias, target) in aliases {
         aliases_by_target.entry(target).or_default().push(alias);
     }
+    let explicit = driver.explicit_targets();
     let targets = specs
         .iter()
         .map(|spec| {
@@ -206,6 +216,23 @@ pub fn targets_report(format: &str) -> Result<Value> {
                 "aliases".to_owned(),
                 json!(aliases_by_target.get(&spec.id).cloned().unwrap_or_default()),
             );
+            let scope = match spec.id.as_str() {
+                "powerpoint.slide_summary" => "content",
+                "powerpoint.slide_objects"
+                | "powerpoint.slide_motion"
+                | "word.drawing_objects"
+                | "excel.drawing_objects" => "object",
+                _ => "document",
+            };
+            object.insert("query_scope".into(), json!(scope));
+            object.insert("explicit_only".into(), json!(explicit.contains(&spec.id)));
+            if driver.id() == "powerpoint" && explicit.contains(&spec.id) {
+                object.insert("required_options".into(), json!(["powerpoint.slides"]));
+                object.insert(
+                    "example_args".into(),
+                    json!(["-t", spec.id, "--slides", "1"]),
+                );
+            }
             object.insert("schema".to_owned(), target_value_schema(&spec.value_type));
             object.insert(
                 "cost_class".to_owned(),

@@ -170,3 +170,31 @@ fn one_read_for_three_scopes() {
         );
     }
 }
+#[test]
+fn discovery_and_shortcuts() {
+    let out = Command::new(env!("CARGO_BIN_EXE_deckprobe"))
+        .args(["targets", "pptx"])
+        .output()
+        .unwrap();
+    let catalog: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let entry = catalog["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "powerpoint.slide_summary")
+        .unwrap();
+    assert_eq!(entry["query_scope"], "content");
+    let args = entry["example_args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        probe(&args, 0)["results"],
+        probe(&["--slides", "1"], 0)["results"]
+    );
+    probe(&["--slides", "0"], 1);
+    probe(&["--slides", "1", "-O", "slides=2"], 1);
+    probe(&["-t", "slide_summary", "--plan"], 1);
+}

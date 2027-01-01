@@ -147,6 +147,10 @@ struct Cli {
     )]
     format_options: Vec<String>,
 
+    /// PowerPoint slide selection in presentation order. Defaults to slide_summary when used alone.
+    #[arg(long, value_name = "N|N-M|all", help_heading = "Target selection")]
+    slides: Option<String>,
+
     /// Maximum physical bytes read by probe paths.
     #[arg(
         short = 'b',
@@ -482,15 +486,29 @@ fn run(cli: Cli) -> deckprobe_core::Result<u8> {
 }
 
 fn probe_options(cli: &Cli) -> deckprobe_core::Result<ProbeOptions> {
+    let mut format_options = parse_key_values(&cli.format_options, "format option")?;
+    let mut targets = cli.targets.clone();
+    if let Some(slides) = &cli.slides {
+        if format_options.contains_key("slides") || format_options.contains_key("powerpoint.slides")
+        {
+            return Err(DeckProbeError::InvalidRequest(
+                "specify --slides or -O slides only once".into(),
+            ));
+        }
+        format_options.insert("powerpoint.slides".into(), slides.clone());
+        if targets == ["@default"] {
+            targets = vec!["slide_summary".into()];
+        }
+    }
     Ok(ProbeOptions {
-        targets: cli.targets.clone(),
+        targets,
         optional_targets: cli.optional_targets.clone(),
         level: ProbeLevel::parse(&cli.probe_level).expect("clap validates probe level"),
         minimum_confidence: Confidence::parse(&cli.minimum_confidence)
             .expect("clap validates confidence"),
         target_confidence: parse_target_confidence(&cli.target_confidence)?,
         allow_piggyback: !cli.no_piggyback,
-        format_options: parse_key_values(&cli.format_options, "format option")?,
+        format_options,
         input_format: cli.input_format.clone(),
         plan_only: cli.plan_only,
         telemetry: cli.telemetry,

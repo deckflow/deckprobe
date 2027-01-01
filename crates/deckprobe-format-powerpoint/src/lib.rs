@@ -192,7 +192,7 @@ impl FormatDriver for PowerPointDriver {
             },
             OptionSpec {
                 key: slide_objects::SLIDES_OPTION.to_owned(),
-                description: "Slides powerpoint.slide_objects and powerpoint.slide_motion read: N or N-M (one-based, presentation order) or all"
+                description: "Slides for slide_summary, slide_objects and slide_motion: N or N-M (one-based, presentation order) or all"
                     .to_owned(),
                 value_type: "string".to_owned(),
                 default: "none".to_owned(),
