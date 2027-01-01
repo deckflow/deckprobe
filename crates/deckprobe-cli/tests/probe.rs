@@ -1,0 +1,67 @@
+use serde_json::Value;
+use std::{
+    fs::File,
+    io::Write,
+    process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+use zip::{ZipWriter, write::SimpleFileOptions};
+
+fn probe(args: &[&str], code: i32) -> Value {
+    sample(args, code, "9", "")
+}
+fn sample(args: &[&str], code: i32, slides: &str, body: &str) -> Value {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "deckprobe-{}-{}.pptx",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut z = ZipWriter::new(File::create_new(&path).unwrap());
+    for (name,xml) in [
+("[Content_Types].xml",r#"<Types><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>"#.into()),
+("docProps/core.xml","<coreProperties><creator>Alice</creator><modified>2026-01-01</modified></coreProperties>".into()),
+("docProps/app.xml",format!("<Properties><Slides>{slides}</Slides><Application>Test</Application><TotalTime>27</TotalTime></Properties>")),
+("ppt/presentation.xml",r#"<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId3"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#.into()),
+("ppt/_rels/presentation.xml.rels",r#"<Relationships><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide7.xml"/></Relationships>"#.into()),
+("ppt/slides/slide7.xml",format!(r#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" show="0"><p:cSld><p:spTree>{body}</p:spTree></p:cSld></p:sld>"#))]{
+z.start_file(name,SimpleFileOptions::default()).unwrap();z.write_all(xml.as_bytes()).unwrap();
+}
+    drop(z.finish().unwrap());
+    let out = Command::new(env!("CARGO_BIN_EXE_deckprobe"))
+        .args(args)
+        .arg(&path)
+        .output()
+        .unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(code),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+#[test]
+fn shared_metadata() {
+    let a = probe(&["-t", "document.author"], 0);
+    let b = probe(&["-t", "document.author,document.modified_at"], 0);
+    assert_eq!(a["execution"], b["execution"]);
+    assert_eq!(b["results"]["document.author"]["value"], "Alice");
+    assert_eq!(b["results"]["document.modified_at"]["value"], "2026-01-01");
+}
+#[test]
+fn limits_and_errors() {
+    assert_eq!(
+        probe(&["--probe-size", "1"], 4)["error"]["code"],
+        "BUDGET_EXCEEDED"
+    );
+    assert_eq!(
+        probe(&["-t", "bogus"], 1)["error"]["code"],
+        "UNSUPPORTED_TARGET"
+    );
+    assert_eq!(
+        probe(&["-t", "document.title", "--strict"], 5)["status"],
+        "partial"
+    );
+}
