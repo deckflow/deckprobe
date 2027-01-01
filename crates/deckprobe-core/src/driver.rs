@@ -84,20 +84,26 @@ pub fn identity_evidence(
         .as_deref()
         .is_some_and(|value| profile.extensions.contains(&value));
 
+    let source = match profile.driver {
+        "pdf" => "%PDF version header",
+        "office-legacy" => "CFB root directory streams",
+        "keynote" | "numbers" | "pages" => "Index/Document.iwa root objects and package components",
+        _ => "OPC main part and [Content_Types].xml",
+    };
     vec![
         Evidence::resolved(
             "document.format",
             profile.format,
             crate::Confidence::Exact,
             path,
-            "magic/container",
+            source,
         ),
         Evidence::resolved(
             "document.format_profile",
             profile.profile,
             crate::Confidence::Exact,
             path,
-            "magic/container",
+            source,
         ),
         Evidence::resolved(
             "document.mime_type",

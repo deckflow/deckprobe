@@ -1,6 +1,6 @@
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use web_time::Instant;
 
@@ -35,6 +35,7 @@ pub trait ProbeSource: Send + Sync {
         Path::new(self.display_name())
             .extension()
             .and_then(|value| value.to_str())
+            .filter(|value| !value.is_empty())
             .map(str::to_ascii_lowercase)
     }
 }
@@ -96,8 +97,46 @@ struct CostState {
     budget_failure: Option<String>,
 }
 
+/// A parser opened during format identification can be consumed by the
+/// selected driver once. Bind it to the exact source and budget ledger:
+/// a caller reusing a driver on another context must open a fresh session.
+pub struct Prepared<T> {
+    owner: Weak<Mutex<CostState>>,
+    value: Mutex<Option<T>>,
+}
+
+impl<T> Prepared<T> {
+    pub fn new(context: &ProbeContext, value: T) -> Self {
+        Self {
+            owner: Arc::downgrade(&context.state),
+            value: Mutex::new(Some(value)),
+        }
+    }
+
+    pub fn take(&self, context: &ProbeContext) -> Result<Option<T>> {
+        if !self.owner.ptr_eq(&Arc::downgrade(&context.state)) {
+            return Ok(None);
+        }
+        Ok(self
+            .value
+            .lock()
+            .map_err(|_| DeckProbeError::Parser("prepared session lock poisoned".into()))?
+            .take())
+    }
+}
+
+impl<T> Default for Prepared<T> {
+    fn default() -> Self {
+        Self {
+            owner: Weak::new(),
+            value: Mutex::new(None),
+        }
+    }
+}
+
 pub struct ProbeContext {
     source: Arc<dyn ProbeSource>,
+    prefix: Vec<u8>,
     budget: Budget,
     state: Arc<Mutex<CostState>>,
 }
@@ -112,6 +151,7 @@ impl ProbeContext {
         }
         Ok(Self {
             source,
+            prefix: Vec::new(),
             budget,
             state: Arc::new(Mutex::new(CostState {
                 physical_bytes_read: 0,
@@ -151,31 +191,54 @@ impl ProbeContext {
     }
 
     pub fn read_prefix(&mut self, len: usize) -> Result<Vec<u8>> {
-        let mut reader = self.open_budgeted_reader()?;
-        let mut bytes = vec![0; len.min(self.file_size() as usize)];
-        reader.read_exact(&mut bytes).map_err(map_budget_io_error)?;
+        self.check_time()?;
+        let len = len.min(self.file_size() as usize);
+        let cached = self.prefix.len().min(len);
+        let mut bytes = self.prefix[..cached].to_vec();
+        if cached < len {
+            if (len - cached) as u64
+                > self
+                    .budget
+                    .max_physical_bytes
+                    .saturating_sub(self.cost_snapshot(false).physical_bytes_read)
+            {
+                return Err(DeckProbeError::BudgetExceeded(format!(
+                    "requested prefix of {len} bytes exceeds remaining read budget"
+                )));
+            }
+            let mut reader = self.open_budgeted_reader()?;
+            if cached != 0 {
+                reader
+                    .seek(SeekFrom::Start(cached as u64))
+                    .map_err(map_budget_io_error)?;
+            }
+            // Read in bounded chunks even when the caller raises the file limit.
+            reader
+                .take((len - cached) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(map_budget_io_error)?;
+            if bytes.len() != len {
+                return Err(DeckProbeError::Io(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "input ended before the requested prefix",
+                )));
+            }
+            let keep = len.min(8192);
+            if cached < keep {
+                self.prefix.extend_from_slice(&bytes[cached..keep]);
+            }
+        }
         Ok(bytes)
     }
 
     pub fn read_all(&mut self) -> Result<Vec<u8>> {
-        if self.file_size() > self.budget.max_physical_bytes {
-            return Err(DeckProbeError::BudgetExceeded(format!(
-                "file size {} exceeds physical read budget {}",
-                self.file_size(),
-                self.budget.max_physical_bytes
-            )));
-        }
-        let mut reader = self.open_budgeted_reader()?;
-        let mut bytes = Vec::with_capacity(self.file_size() as usize);
-        reader
-            .read_to_end(&mut bytes)
-            .map_err(map_budget_io_error)?;
-        Ok(bytes)
+        self.read_prefix(self.file_size() as usize)
     }
 
     pub fn open_budgeted_reader(&self) -> Result<BudgetedReader<BoxedProbeReader>> {
         Ok(BudgetedReader {
             inner: self.source.open()?,
+            prefix: self.prefix.clone(),
             budget: self.budget.clone(),
             state: self.state.clone(),
             position: 0,
@@ -241,12 +304,13 @@ fn map_budget_io_error(error: std::io::Error) -> DeckProbeError {
 
 pub struct BudgetedReader<R> {
     inner: R,
+    prefix: Vec<u8>,
     budget: Budget,
     state: Arc<Mutex<CostState>>,
     position: u64,
 }
 
-impl<R: Read> Read for BudgetedReader<R> {
+impl<R: Read + Seek> Read for BudgetedReader<R> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         {
             let mut state = self.state.lock().expect("cost state poisoned");
@@ -254,6 +318,16 @@ impl<R: Read> Read for BudgetedReader<R> {
                 let message = "deckprobe timeout budget exceeded".to_owned();
                 state.budget_failure = Some(message.clone());
                 return Err(std::io::Error::other(message));
+            }
+            // Replay the signature to container parsers, preserving the
+            // underlying cursor for subsequent reads and relative seeks.
+            if self.position < self.prefix.len() as u64 {
+                drop(state);
+                let start = self.position as usize;
+                let n = buffer.len().min(self.prefix.len() - start);
+                self.position = self.inner.seek(SeekFrom::Start((start + n) as u64))?;
+                buffer[..n].copy_from_slice(&self.prefix[start..start + n]);
+                return Ok(n);
             }
             if state.physical_bytes_read >= self.budget.max_physical_bytes {
                 let message = "deckprobe physical read budget exceeded".to_owned();
@@ -313,6 +387,47 @@ mod tests {
         assert_eq!(suffix, "test");
         assert_eq!(context.extension().as_deref(), Some("pdf"));
         assert_eq!(context.cost_snapshot(false).physical_bytes_read, 9);
+    }
+
+    #[test]
+    fn prepared_sessions_are_bound_to_one_execution_and_consumed_once() {
+        let context = || {
+            ProbeContext::from_source(
+                MemorySource::new("same-name", &b"bytes"[..]),
+                Budget::for_level(ProbeLevel::Header),
+            )
+            .unwrap()
+        };
+        let first = context();
+        let second = context();
+        let session = super::Prepared::new(&first, "cached");
+        assert_eq!(session.take(&second).unwrap(), None);
+        assert_eq!(session.take(&first).unwrap(), Some("cached"));
+        assert_eq!(session.take(&first).unwrap(), None);
+    }
+
+    #[test]
+    fn signature_replay_preserves_position_and_physical_budget() {
+        let mut budget = Budget::for_level(ProbeLevel::Header);
+        budget.max_physical_bytes = 10;
+        let mut context =
+            ProbeContext::from_source(MemorySource::new("bytes", &b"0123456789"[..]), budget)
+                .unwrap();
+        assert_eq!(context.read_prefix(4).unwrap(), b"0123");
+        let mut reader = context.open_budgeted_reader().unwrap();
+        let mut buf = [0; 6];
+        reader.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"012345");
+        reader.seek(SeekFrom::Current(-5)).unwrap();
+        reader.read_exact(&mut buf[..3]).unwrap();
+        assert_eq!(&buf[..3], b"123");
+        reader.seek(SeekFrom::Start(6)).unwrap();
+        reader.read_exact(&mut buf[..4]).unwrap();
+        assert_eq!(&buf[..4], b"6789");
+        reader.rewind().unwrap();
+        reader.read_exact(&mut buf[..4]).unwrap();
+        assert_eq!(&buf[..4], b"0123");
+        assert_eq!(context.cost_snapshot(false).physical_bytes_read, 10);
     }
 
     #[test]

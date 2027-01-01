@@ -12,9 +12,9 @@ const HINTS: Record<string, string> = {
   UNSUPPORTED_TARGET:
     "This format has no path for that target. Call list_targets with the file's format to see the valid names, aliases, and minimum levels.",
   UNSUPPORTED_FORMAT:
-    "DeckProbe has no driver for this extension. Call list_formats for the supported set. Legacy XML iWork packages are rejected by design; only modern .key/.numbers/.pages are supported.",
+    "DeckProbe could not identify a supported document in the input. Call list_formats for the supported set. Legacy XML iWork packages are rejected by design; only modern .key/.numbers/.pages are supported.",
   MALFORMED_INPUT:
-    "The container does not match what the extension claims, or the file is damaged. DeckProbe routes by extension and then verifies the contents, so a renamed file fails here.",
+    "Check the document for damaged or conflicting internal structures. Older engines also reject renamed files. Use list_formats to check the detection policy.",
   BUDGET_EXCEEDED:
     "The probe hit a resource limit before it could finish. Raise budget.max_physical_bytes, max_expanded_bytes, max_archive_entries, or timeout_ms — or drop to a lower level.",
   SOURCE_IO: "The file could not be read. Check the path and its permissions.",

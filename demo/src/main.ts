@@ -367,10 +367,6 @@ function refreshRequest(): void {
 
 function acceptFile(file: File | undefined, sampleFile?: string): void {
   if (!file) return;
-  if (!file.name.includes(".")) {
-    setStatus("Choose a file with a filename extension so DeckProbe can route the format.");
-    return;
-  }
   if (file.size === 0) {
     setStatus(`${file.name} is empty — there are no bytes to probe.`);
     return;
@@ -725,6 +721,9 @@ function renderReport(result: ProbeResult, file: File): void {
   el<HTMLSpanElement>("result-sub").textContent =
     `${report.status} · ${state.thread === "worker" ? "module worker" : "main thread"}`;
 
+  el<HTMLSpanElement>("sel-badge").textContent = report.driver.profile;
+  el<HTMLElement>("sel-meta").textContent =
+    `${bytesLabel(file.size)} · detected ${report.driver.profile}`;
   el<HTMLElement>("format-label").textContent = report.driver.profile;
   el<HTMLSpanElement>("profile-label").textContent = `driver ${report.driver.id}`;
   el<HTMLParagraphElement>("driver-title").textContent =

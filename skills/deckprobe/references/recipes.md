@@ -14,8 +14,9 @@ Header level only — no metadata paths run. Good first move on anything untrust
 ```bash
 deckprobe -t format,format_profile,extension_matches --view values file.docx
 ```
-`extension_matches: false` means the container disagrees with the name. A renamed file usually exits
-`4` (`MALFORMED_INPUT`) before it gets this far, which is itself the answer.
+A false `document.extension_matches` means the name is missing a suffix or has an
+incompatible one. Read `EXTENSION_MISSING` or `EXTENSION_MISMATCH` in `diagnostics`.
+Use `--require-extension-match` for a filename gate and `-f docx` for a profile gate.
 
 **Is it damaged?**
 ```bash
@@ -115,7 +116,7 @@ DeckProbe itself only receives the paths emitted by `find`.
 ```bash
 deckprobe -n report.pdf -t @security - < "./report.pdf"
 ```
-`-n` supplies the logical filename — the extension is what selects the format, so it is required.
+`-n` optionally supplies the name to compare with the detected profile. JSONL byte records can also omit `name`.
 
 **Base64 payload through JSONL**
 ```bash

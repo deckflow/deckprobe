@@ -1,9 +1,13 @@
+mod detection;
+pub use detection::MAIN_PARTS;
+use detection::parse_part_content_types;
 pub mod drawings;
 pub mod tree;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Seek};
+use std::sync::Arc;
 
 use deckprobe_core::{
     Confidence, DeckProbeError, Evidence, FormatProfile, ProbeContext, Result, TargetScope,
@@ -134,89 +138,37 @@ pub const POTM: FormatProfile = FormatProfile {
 };
 
 pub fn detect(context: &ProbeContext) -> Result<OoxmlDetection> {
-    let reader = context.open_budgeted_reader()?;
-    let mut archive = ZipArchive::new(reader).map_err(|error| {
-        DeckProbeError::MalformedInput(format!("invalid ZIP/OPC container: {error}"))
-    })?;
-    let mut content_types = String::new();
-    archive
-        .by_name("[Content_Types].xml")
-        .map_err(|_| DeckProbeError::UnsupportedFormat("ZIP is not an OOXML package".to_owned()))?
-        .take(2 * 1024 * 1024)
-        .read_to_string(&mut content_types)?;
-    let lower = content_types.to_ascii_lowercase();
-    let extension = context.extension().unwrap_or_default();
-    let macro_enabled =
-        lower.contains("macroenabled") || has_entry_suffix(&mut archive, "vbaproject.bin");
-
-    // Anchor the family on the package main part. Arbitrary content-type
-    // substrings are unsafe because a presentation can embed a workbook.
-    let detection = if has_entry(&mut archive, "word/document.xml") {
-        let profile = match (extension.as_str(), macro_enabled) {
-            ("dotx", false) => DOTX,
-            ("dotm", _) => DOTM,
-            (_, true) => DOCM,
-            _ => DOCX,
-        };
-        OoxmlDetection {
-            family: OoxmlFamily::Word,
-            profile,
-        }
-    } else if has_entry(&mut archive, "ppt/presentation.xml") {
-        let profile = match (extension.as_str(), macro_enabled) {
-            ("ppsx", false) => PPSX,
-            ("ppsm", _) => PPSM,
-            ("potx", false) => POTX,
-            ("potm", _) => POTM,
-            (_, true) => PPTM,
-            _ => PPTX,
-        };
-        OoxmlDetection {
-            family: OoxmlFamily::PowerPoint,
-            profile,
-        }
-    } else if has_entry(&mut archive, "xl/workbook.xml")
-        || has_entry(&mut archive, "xl/workbook.bin")
-    {
-        let profile = match extension.as_str() {
-            "xlsb" => XLSB,
-            "xltx" if !macro_enabled => XLTX,
-            "xltm" => XLTM,
-            _ if macro_enabled => XLSM,
-            _ => XLSX,
-        };
-        OoxmlDetection {
-            family: OoxmlFamily::Excel,
-            profile,
-        }
-    } else {
-        return Err(DeckProbeError::UnsupportedFormat(
-            "ZIP is not a supported Word/Excel/PowerPoint package".to_owned(),
-        ));
-    };
-    Ok(detection)
+    OoxmlSession::open(context)?.detect_profile(context)
 }
 
-fn has_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> bool {
-    archive.by_name(name).is_ok()
-}
+pub type PackageSession =
+    OoxmlSession<deckprobe_core::BudgetedReader<deckprobe_core::BoxedProbeReader>>;
+pub type ProbeArchive =
+    ZipArchive<deckprobe_core::BudgetedReader<deckprobe_core::BoxedProbeReader>>;
 
-fn has_entry_suffix<R: Read + Seek>(archive: &mut ZipArchive<R>, suffix: &str) -> bool {
-    let suffix = suffix.to_ascii_lowercase();
-    (0..archive.len()).any(|index| {
-        archive
-            .by_index(index)
-            .map(|entry| entry.name().to_ascii_lowercase().ends_with(&suffix))
-            .unwrap_or(false)
-    })
+/// Open a bounded ZIP once, before choosing between OPC and iWork.
+pub fn open_archive(context: &ProbeContext) -> Result<ProbeArchive> {
+    let archive = ZipArchive::new(context.open_budgeted_reader()?)
+        .map_err(|error| map_zip_error(context, "invalid ZIP container", error))?;
+    if archive.len() > context.budget().max_archive_entries {
+        return Err(DeckProbeError::BudgetExceeded(format!(
+            "archive entries {} exceed budget {}",
+            archive.len(),
+            context.budget().max_archive_entries
+        )));
+    }
+    context.check_time()?;
+    Ok(archive)
 }
 
 pub struct OoxmlSession<R: Read + Seek> {
     archive: ZipArchive<R>,
+    detection: Option<OoxmlDetection>,
+    root_conformance: Option<&'static str>,
     entry_names: Vec<String>,
-    properties: HashMap<String, std::sync::Arc<BTreeMap<String, String>>>,
+    properties: HashMap<String, Arc<BTreeMap<String, String>>>,
     text_cache: HashMap<String, String>,
-    content_types_cache: Option<PartContentTypes>,
+    content_types_cache: Option<Arc<PartContentTypes>>,
     security_cache: Option<OoxmlSecurityInventory>,
 }
 
@@ -235,22 +187,17 @@ struct OoxmlSecurityInventory {
     has_embedded_files: bool,
 }
 
-impl OoxmlSession<deckprobe_core::BudgetedReader<deckprobe_core::BoxedProbeReader>> {
+impl PackageSession {
     pub fn open(context: &ProbeContext) -> Result<Self> {
-        let reader = context.open_budgeted_reader()?;
-        let archive = ZipArchive::new(reader)
-            .map_err(|error| map_zip_error(context, "invalid ZIP/OPC container", error))?;
-        if archive.len() > context.budget().max_archive_entries {
-            return Err(DeckProbeError::BudgetExceeded(format!(
-                "archive entries {} exceed budget {}",
-                archive.len(),
-                context.budget().max_archive_entries
-            )));
-        }
+        Self::from_archive(context, open_archive(context)?)
+    }
+    pub fn from_archive(context: &ProbeContext, archive: ProbeArchive) -> Result<Self> {
         let entry_names = archive.file_names().map(str::to_owned).collect();
         context.check_time()?;
         Ok(Self {
             archive,
+            detection: None,
+            root_conformance: None,
             entry_names,
             properties: HashMap::new(),
             text_cache: HashMap::new(),
@@ -270,7 +217,7 @@ impl<R: Read + Seek> OoxmlSession<R> {
     }
 
     pub fn has_entry(&self, name: &str) -> bool {
-        self.entry_names.iter().any(|value| value == name)
+        self.archive.index_for_name(name).is_some()
     }
 
     pub fn has_suffix(&self, suffix: &str) -> bool {
@@ -285,36 +232,11 @@ impl<R: Read + Seek> OoxmlSession<R> {
         context: &ProbeContext,
         profile: &FormatProfile,
     ) -> Result<()> {
-        let main_part = match profile.driver {
-            "word" => "word/document.xml",
-            "excel" if profile.profile == "xlsb" => "xl/workbook.bin",
-            "excel" => "xl/workbook.xml",
-            "powerpoint" => "ppt/presentation.xml",
-            _ => {
-                return Err(DeckProbeError::InvalidRequest(format!(
-                    "unsupported OOXML profile {}",
-                    profile.profile
-                )));
-            }
-        };
-        if !self.has_entry(main_part) {
+        let detected = self.detect_profile(context)?;
+        if detected.profile.profile != profile.profile {
             return Err(DeckProbeError::MalformedInput(format!(
-                ".{} package is missing required main part {main_part}",
-                profile.profile
-            )));
-        }
-        let content_types = self
-            .read_text(context, "[Content_Types].xml")?
-            .ok_or_else(|| {
-                DeckProbeError::MalformedInput("missing [Content_Types].xml".to_owned())
-            })?;
-        if !content_types
-            .to_ascii_lowercase()
-            .contains(&profile.mime_type.to_ascii_lowercase())
-        {
-            return Err(DeckProbeError::MalformedInput(format!(
-                "package main content type does not match .{}",
-                profile.profile
+                "expected {} but package identifies as {}",
+                profile.profile, detected.profile.profile
             )));
         }
         context.check_time()
@@ -324,7 +246,7 @@ impl<R: Read + Seek> OoxmlSession<R> {
         &mut self,
         context: &ProbeContext,
         name: &str,
-    ) -> Result<std::sync::Arc<BTreeMap<String, String>>> {
+    ) -> Result<Arc<BTreeMap<String, String>>> {
         if !self.properties.contains_key(name) {
             let map = self
                 .read_text(context, name)?
@@ -363,8 +285,10 @@ impl<R: Read + Seek> OoxmlSession<R> {
         if let Some(value) = self.text_cache.get(name) {
             return Ok(Some(value.clone()));
         }
-        let Ok(mut entry) = self.archive.by_name(name) else {
-            return Ok(None);
+        let mut entry = match self.archive.by_name(name) {
+            Ok(entry) => entry,
+            Err(zip::result::ZipError::FileNotFound) => return Ok(None),
+            Err(error) => return Err(map_zip_error(context, "cannot read package entry", error)),
         };
         let declared_size = entry.size();
         context.record_expanded(declared_size)?;
@@ -374,16 +298,27 @@ impl<R: Read + Seek> OoxmlSession<R> {
             )));
         }
         let mut value = String::with_capacity(declared_size.min(1024 * 1024) as usize);
-        entry.read_to_string(&mut value).map_err(|error| {
-            if let Some(message) = context.budget_failure() {
-                DeckProbeError::BudgetExceeded(message)
-            } else if error.to_string().contains("deckprobe") {
-                DeckProbeError::BudgetExceeded(error.to_string())
-            } else {
-                DeckProbeError::MalformedInput(format!("{name} is not valid UTF-8 XML: {error}"))
-            }
-        })?;
+        entry
+            .by_ref()
+            .take(declared_size.saturating_add(1))
+            .read_to_string(&mut value)
+            .map_err(|error| {
+                if let Some(message) = context.budget_failure() {
+                    DeckProbeError::BudgetExceeded(message)
+                } else if error.to_string().contains("deckprobe") {
+                    DeckProbeError::BudgetExceeded(error.to_string())
+                } else {
+                    DeckProbeError::MalformedInput(format!(
+                        "{name} is not valid UTF-8 XML: {error}"
+                    ))
+                }
+            })?;
         context.check_time()?;
+        if value.len() as u64 != declared_size {
+            return Err(DeckProbeError::MalformedInput(format!(
+                "incorrect uncompressed length for {name}"
+            )));
+        }
         self.text_cache.insert(name.to_owned(), value.clone());
         Ok(Some(value))
     }
@@ -448,8 +383,9 @@ impl<R: Read + Seek> OoxmlSession<R> {
             })
             .collect::<BTreeSet<_>>();
 
-        if let Some(xml) = self.read_text(context, "[Content_Types].xml")? {
-            for part_name in digital_signature_overrides(&xml)? {
+        if self.has_entry("[Content_Types].xml") {
+            let types = self.part_content_types(context)?;
+            for part_name in digital_signature_overrides(&types) {
                 let normalized = part_name.trim_start_matches('/').to_ascii_lowercase();
                 if self
                     .entry_names
@@ -468,13 +404,7 @@ impl<R: Read + Seek> OoxmlSession<R> {
         context: &ProbeContext,
         content_type: &str,
     ) -> Result<usize> {
-        if self.content_types_cache.is_none() {
-            self.part_content_types(context)?;
-        }
-        let types = self
-            .content_types_cache
-            .as_ref()
-            .expect("content types loaded");
+        let types = self.part_content_types(context)?;
         let mut found = BTreeSet::new();
         for name in &self.entry_names {
             context.check_time()?;
@@ -518,7 +448,7 @@ impl<R: Read + Seek> OoxmlSession<R> {
         ))
     }
 
-    fn part_content_types(&mut self, context: &ProbeContext) -> Result<PartContentTypes> {
+    fn part_content_types(&mut self, context: &ProbeContext) -> Result<Arc<PartContentTypes>> {
         if let Some(content_types) = &self.content_types_cache {
             return Ok(content_types.clone());
         }
@@ -527,7 +457,11 @@ impl<R: Read + Seek> OoxmlSession<R> {
             .ok_or_else(|| {
                 DeckProbeError::MalformedInput("missing [Content_Types].xml".to_owned())
             })?;
-        let content_types = parse_part_content_types(&xml)?;
+        let content_types = Arc::new(parse_part_content_types(&xml, &mut || {
+            context.check_time()
+        })?);
+        // The parsed map is shared by identity, security and asset inventories.
+        self.text_cache.remove("[Content_Types].xml");
         self.content_types_cache = Some(content_types.clone());
         Ok(content_types)
     }
@@ -752,81 +686,16 @@ fn parse_relationship_facts(xml: &str, source: &str) -> Result<RelationshipFacts
     Ok(facts)
 }
 
-fn digital_signature_overrides(xml: &str) -> Result<Vec<String>> {
+fn digital_signature_overrides(types: &PartContentTypes) -> Vec<&str> {
     const SIGNATURE_CONTENT_TYPE: &str =
         "application/vnd.openxmlformats-package.digital-signature-xmlsignature+xml";
-    Ok(parse_part_content_types(xml)?
+    types
         .overrides
-        .into_iter()
+        .iter()
         .filter_map(|(part_name, content_type)| {
-            (content_type == SIGNATURE_CONTENT_TYPE).then_some(part_name)
+            (content_type == SIGNATURE_CONTENT_TYPE).then_some(part_name.as_str())
         })
-        .collect())
-}
-
-fn parse_part_content_types(xml: &str) -> Result<PartContentTypes> {
-    let mut reader = Reader::from_str(xml);
-    let mut content_types = PartContentTypes::default();
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(event)) | Ok(Event::Empty(event)) => {
-                let element_name = local_name(event.name().as_ref());
-                if !matches!(element_name.as_str(), "default" | "override") {
-                    continue;
-                }
-                let mut part_name = None;
-                let mut extension = None;
-                let mut content_type = None;
-                for attribute in event.attributes() {
-                    let attribute = attribute.map_err(|error| {
-                        DeckProbeError::MalformedInput(format!(
-                            "invalid [Content_Types].xml attributes: {error}"
-                        ))
-                    })?;
-                    let key = local_name(attribute.key.as_ref());
-                    let value = attribute
-                        .decode_and_unescape_value(reader.decoder())
-                        .map_err(|error| {
-                            DeckProbeError::MalformedInput(format!(
-                                "invalid [Content_Types].xml attribute: {error}"
-                            ))
-                        })?
-                        .into_owned();
-                    match key.as_str() {
-                        "partname" => part_name = Some(value),
-                        "extension" => extension = Some(value),
-                        "contenttype" => content_type = Some(value),
-                        _ => {}
-                    }
-                }
-
-                let Some(content_type) = content_type.map(|value| value.to_ascii_lowercase())
-                else {
-                    continue;
-                };
-                if element_name == "default" {
-                    if let Some(extension) = extension {
-                        content_types
-                            .defaults
-                            .insert(extension.to_ascii_lowercase(), content_type);
-                    }
-                } else if let Some(part_name) = part_name {
-                    content_types.overrides.insert(
-                        part_name.trim_start_matches('/').to_ascii_lowercase(),
-                        content_type,
-                    );
-                }
-            }
-            Ok(Event::Eof) => break,
-            Err(error) => {
-                return Err(DeckProbeError::MalformedInput(format!(
-                    "invalid [Content_Types].xml: {error}"
-                )));
-            }
-            _ => {}
-        }
-    }
-    Ok(content_types)
+        .collect()
 }
 
 fn map_zip_error(
@@ -1010,16 +879,21 @@ pub fn run_common_path<R: Read + Seek>(
         }
         "ooxml.package_inventory" => {
             let macros = session.has_suffix("vbaproject.bin");
-            let conformance = session
-                .read_text(context, "[Content_Types].xml")?
-                .map(|xml| {
-                    if xml.to_ascii_lowercase().contains("purl.oclc.org/ooxml") {
-                        "strict"
-                    } else {
-                        "transitional"
-                    }
-                })
-                .unwrap_or("unknown");
+            session.detect_profile(context)?;
+            let conformance = match session.root_conformance {
+                Some(value) => Evidence::resolved(
+                    "office.conformance",
+                    value,
+                    Confidence::High,
+                    path_id,
+                    "_rels/.rels officeDocument relationship type",
+                ),
+                None => Evidence::unresolved(
+                    "office.conformance",
+                    deckprobe_core::TargetStatus::Unknown,
+                    path_id,
+                ),
+            };
             Ok(vec![
                 Evidence::resolved(
                     "security.has_macros",
@@ -1035,13 +909,7 @@ pub fn run_common_path<R: Read + Seek>(
                     path_id,
                     "ZIP central directory",
                 ),
-                Evidence::resolved(
-                    "office.conformance",
-                    conformance,
-                    Confidence::High,
-                    path_id,
-                    "[Content_Types].xml namespaces",
-                ),
+                conformance,
             ])
         }
         "ooxml.readability_security" => Ok(vec![Evidence::resolved(
@@ -1375,7 +1243,7 @@ mod tests {
             </Types>
         "#;
         assert_eq!(
-            digital_signature_overrides(xml).unwrap(),
+            digital_signature_overrides(&parse_part_content_types(xml, &mut || Ok(())).unwrap()),
             vec!["_xmlsignatures/sig1.xml"]
         );
     }
@@ -1400,6 +1268,7 @@ mod tests {
                   <Override PartName="/ppt/media/data.bin" ContentType="image/svg+xml"/>
                 </Types>
             "#,
+            &mut || Ok(()),
         )
         .unwrap();
         assert_eq!(

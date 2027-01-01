@@ -48,7 +48,7 @@ DeckProbe reports facts. It never submits a file to another service, renders pag
 | Broad PDF compatibility | Uses normal parsing first, then bounded safe xref normalization/reconstruction for common damaged-but-readable PDFs. |
 | Modern and Legacy Office | Reads OOXML plus `.doc`, `.xls`, and `.ppt` metadata and core statistics through the same target vocabulary. |
 | Modern Apple iWork | Validates and inspects `.key`, `.numbers`, and `.pages` ZIP/IWA packages through bounded Snappy and Protobuf paths. |
-| Format safety | Routes by filename extension, then verifies the container and required internal main part before reporting values. |
+| Format safety | Identifies the document from its contents and flags missing or conflicting filename extensions. |
 
 The native CLI needs no Python, JVM, Microsoft Office installation, or external
 PDF library at runtime. The browser SDK runs the same engine locally through
@@ -176,15 +176,16 @@ deckprobe -t slide_count -o orientation,aspect_ratio \
   -C slide_count=x deck.pptx
 ```
 
-Probe one raw document from stdin by supplying the logical filename used for
-format routing:
+Probe stdin directly. Supply an optional display name with `-n` when you want
+to check a filename against the detected format.
 
 ```sh
-cat report.pdf | deckprobe -n report.pdf -
+deckprobe -t page_count - < report.pdf
+deckprobe -n incoming.docx -t format_profile,extension_matches - < deck.pptx
 ```
 
-Process multiple paths or named base64 payloads as JSONL. DeckProbe writes one
-compact schema-v2 result for each non-empty input line:
+Process paths or base64 payloads as JSONL. Each non-empty input line produces
+a compact schema-v2 result.
 
 ```sh
 printf '%s\n' \
@@ -345,7 +346,7 @@ const report = await probe(file, {
 | Input | Filename handling |
 |---|---|
 | `File` | Uses `File.name` automatically. |
-| `Blob`, `ArrayBuffer`, `Uint8Array` | Pass `name` with a filename extension so DeckProbe can route the format. |
+| `Blob`, `ArrayBuffer`, `Uint8Array` | Optional `name` enables a filename check. Omit it to probe anonymous bytes. |
 
 For example, probe fetched bytes with an explicit logical filename:
 
@@ -513,23 +514,37 @@ path; request those explicitly or through `@structure`.
 | Pages | `.pages` | Modern IWA identity/integrity, sections, page geometry, change tracking, body-text structural counts, cached pagination, and referenced table models. |
 
 The shared deep IWA path also exposes total archive-object counts, raw numeric
-message-type counts, and stable semantic object-class counts. The filename
-extension selects the driver path, after which DeckProbe verifies the container
-signature and format-specific root objects. Apple iWork support is intentionally
-limited to the modern ZIP/IWA generation; legacy XML packages containing
-`index.apxl` or `index.xml` return structured `UNSUPPORTED_FORMAT` JSON. A
-suffix/content mismatch returns `MALFORMED_INPUT`. Target discovery includes
-`applicable` and `supported_levels`, and scenario selectors only include targets
-backed by the selected driver's executable paths.
+message-type counts, and stable semantic object-class counts. Apple iWork support
+covers modern ZIP/IWA packages. Legacy XML packages with `index.apxl` or
+`index.xml` return `UNSUPPORTED_FORMAT`.
+
+### Can I trust the extension?
+
+DeckProbe reads the file signature first. For shared containers it checks the
+Office main part and its content type, the iWork root objects, or the root
+streams of a compound file. A missing or misleading name still works.
+
+```sh
+deckprobe -t format_profile,extension,extension_matches --view values upload
+deckprobe --require-extension-match -t format_profile report.pdf
+```
+
+For a PPTX named `report.docx`, `driver.profile` is `pptx` and
+`document.extension_matches` is `false`. Diagnostics distinguish
+`EXTENSION_MISMATCH` from `EXTENSION_MISSING`. Use `-f pptx` to require the
+detected profile or `--require-extension-match` to require a compatible name.
+Both checks run after identification. Unresolved conflicts between document
+roots fail even when a filename suggests a winner. See the
+[identification rules](docs/CLI-REFERENCE.md#input-interpretation-and-format-options).
 
 ## How probing works
 
 ```text
 requested targets + confidence + budget
                   │
-          extension dispatcher
+       signature + container evidence
                   │
-       container + type validation
+       profile + filename diagnostics
                   │
        lowest-cost valid probe plan
           ┌───────┼────────┬───────────┬────────────┐

@@ -1,10 +1,9 @@
 # DeckProbe CLI reference
 
 DeckProbe routes local files, raw stdin bytes, and JSONL records through the
-same source-independent engine. A logical filename extension selects the PDF,
-Microsoft Office, or modern Apple iWork path; DeckProbe then verifies the
-container and internal type, executes only the paths needed for the requested
-targets, and emits structured JSON.
+same source-independent engine. It identifies the document from its bytes,
+resolves target aliases against that profile, and runs the selected probe paths.
+A filename is optional for byte inputs.
 
 ## Synopsis
 
@@ -79,10 +78,10 @@ Return a compact target-to-value envelope when evidence details are not needed:
 deckprobe -t @summary --view values report.pdf
 ```
 
-Probe bytes from stdin using a logical filename with an extension:
+Probe anonymous bytes from stdin.
 
 ```bash
-cat report.pdf | deckprobe -n report.pdf -
+deckprobe -t page_count - < report.pdf
 ```
 
 Probe several paths from JSONL:
@@ -128,13 +127,13 @@ The default positional input is a regular local file. The report uses
 
 ### Raw stdin
 
-Use positional `-` and provide `-n`/`--stdin-name NAME`. The name must contain the
-extension used for routing; `--input-format` remains only an assertion and does
-not replace it. Stdin is buffered at the CLI boundary and rejected as soon as it
-exceeds the active physical-byte budget.
+Use positional `-` and optionally provide `-n`/`--stdin-name NAME` to label the
+input and compare its extension. The default display name is `stdin`. The CLI
+buffers the input and rejects streams over the active input size or read limit.
 
 ```bash
-cat workbook.xlsx | deckprobe -n workbook.xlsx -
+deckprobe -t sheet_count - < workbook.xlsx
+deckprobe -n renamed.docx -t format_profile,extension_matches - < workbook.xlsx
 ```
 
 The report uses `source_kind: "stdin"`.
@@ -147,11 +146,12 @@ The report uses `source_kind: "stdin"`.
 "/absolute/or/relative/report.pdf"
 {"path":"report.pdf"}
 {"id":"record-42","path":"report.pdf"}
+{"data_base64":"JVBERi0xLjcK"}
 {"name":"upload.pdf","data_base64":"JVBERi0xLjcK"}
 ```
 
-`name` may override the display/routing name of a path record. A byte record
-requires both `name` and `data_base64`; `base64` is accepted as an alias.
+`name` optionally overrides a path's display name and the extension checked.
+A byte record accepts `data_base64` (alias `base64`) and defaults to the name `input`.
 Global target, confidence, format-option, budget, strict, plan, and view options
 apply to every record. Pretty output conflicts with JSONL because each output
 must remain on one line. Record errors are emitted in place and later records
@@ -162,8 +162,8 @@ under `input`, so callers do not have to infer attribution from line order.
 ## Selecting targets
 
 Pass one or more short target names to repeatable `-t`/`--targets`; values may
-also be comma-separated. The input filename extension supplies the format, so
-the examples do not repeat a format prefix. The default selector is `@default`.
+also be comma-separated. DeckProbe resolves short names using the detected
+format, so the examples omit format prefixes. The default selector is `@default`.
 Reports and discovery output retain stable canonical target keys for machine
 consumers; those keys are omitted from the interactive examples below.
 
@@ -344,13 +344,47 @@ deckprobe -l deep -t word_count,character_count,paragraph_count,table_count \
 
 ## Input interpretation and format options
 
-DeckProbe uses the normalized filename extension to select a format path, then verifies its signature and internal type. Renaming a PPTX to DOCX, for example, returns `MALFORMED_INPUT`. `-f`/`--input-format` adds another assertion; it does not force an unrelated parser onto the file:
+DeckProbe adapts the evidence-based selection used by
+[FFmpeg's format probe](https://ffmpeg.org/doxygen/trunk/format_8c_source.html#l00154)
+to structured documents. It uses deterministic checks for the supported
+profiles. The extension never wins a tie or triggers a parser on its own.
+
+1. Read up to eight bytes for a PDF version header, ZIP signature, or OLE/CFB signature.
+2. For ZIP, check the canonical Office main part against `[Content_Types].xml`
+   and use a unique internal `officeDocument` relationship in `_rels/.rels` when
+   present. A modern iWork package uses its own root messages and components.
+   For CFB, inspect root streams only. `EncryptionInfo` with `EncryptedPackage`
+   establishes `encrypted-ooxml`, leaving the inner document family unknown.
+3. Resolve the actual driver and profile before selecting fields, paths or options.
+   Check the normalized filename extension against the detected profile.
+   This tests compatibility. Multiple extensions can share a legacy profile.
+4. Reuse the signature and prepared container session in execution. Detection
+   consumes the same resource budgets as the rest of the probe, including in
+   `--plan-only` and `@header`. Identification alone does not validate every page
+   or stream.
 
 ```bash
-deckprobe --input-format pdf report.pdf
-deckprobe --input-format powerpoint deck.pptx
-deckprobe --input-format iwork deck.key
+deckprobe -t format_profile,extension,extension_matches --view values upload
+deckprobe --input-format powerpoint -t slide_count renamed.docx
+deckprobe --require-extension-match -t format_profile deck.pptx
+deckprobe formats
 ```
+
+| Condition | Result |
+|---|---|
+| PPTX named `renamed.docx` or `file.bin` | `driver.profile` is `pptx`, `document.extension_matches` is false and diagnostics include `EXTENSION_MISMATCH` |
+| No suffix | Empty `document.extension`, false `document.extension_matches`, and `EXTENSION_MISSING` |
+| `--require-extension-match` and an absent or incompatible suffix | `INVALID_REQUEST` (exit 1) |
+| `-f` / `--input-format` disagrees with the detected family or profile | `INVALID_REQUEST` (exit 1) |
+| Unknown bytes, generic ZIP, or unsupported profile | `UNSUPPORTED_FORMAT` (exit 3) |
+| Damaged recognized container, missing required part, or ambiguous document roots | `MALFORMED_INPUT` (exit 4) |
+| Insufficient detection budget | `BUDGET_EXCEEDED` (exit 4) |
+
+Extension notices alone leave the probe successful. `--strict` controls unresolved
+required targets. For legacy Office, template and show hints derived solely from
+a compatible extension require low confidence (for example,
+`-t presentation_kind -c low`) and carry `estimated` status. Query
+`deckprobe formats` for the machine-readable `detection` policy.
 
 For `.key`, `.numbers`, and `.pages`, validation requires `Index/Document.iwa`, `Metadata/Properties.plist`, and the expected IWA root-object family. At `deep`, the bounded Snappy/Protobuf path scans every IWA entry and exposes archive/message-type inventories plus stable Keynote slide state, Numbers table models, and Pages page/text structure. Legacy XML iWork packages remain outside the support boundary and return `UNSUPPORTED_FORMAT` with a message that modern IWA is required.
 

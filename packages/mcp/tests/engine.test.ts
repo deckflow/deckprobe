@@ -20,6 +20,15 @@ describe("probeArgs", () => {
       "--format-option=powerpoint.slides=1",
     ]);
   });
+  it("keeps profile assertions independent of extension policy", () => {
+    expect(probeArgs({ input_format: "xlsx", require_extension_match: true })).toEqual([
+      "--input-format=xlsx",
+      "--require-extension-match",
+    ]);
+    expect(probeArgs({ input_format: "--strict", require_extension_match: false })).toEqual([
+      "--input-format=--strict",
+    ]);
+  });
   it("emits nothing when nothing was asked for", () => {
     expect(probeArgs({})).toEqual([]);
   });
@@ -195,6 +204,18 @@ describe("wasm fallback engine", () => {
       native.probe(PDF_METADATA, request),
     ]);
     expect(fromWasm.json).toEqual(fromNative.json);
+  });
+
+  it("checks the detected profile and never silently drops a filename gate", async () => {
+    const wrong = await wasm.probe(PDF_MINIMAL, { input_format: "xlsx" });
+    expect(errorCodeOf(wrong.json)).toBe("INVALID_REQUEST");
+    const formats = (await wasm.formats()).json as { detection?: unknown };
+    const matching = await wasm.probe(PDF_MINIMAL, { require_extension_match: true });
+    if (formats.detection) {
+      expect(matching.exitCode).toBe(0);
+    } else {
+      expect(errorCodeOf(matching.json)).toBe("INVALID_REQUEST");
+    }
   });
 
   it("returns the error envelope for a rejected target", async () => {

@@ -170,7 +170,7 @@ one: the path ran and the document simply does not record that fact.
 | `0` | Success | Parse stdout. Unresolved targets are allowed unless `--strict` |
 | `1` | Invalid request or unsupported target | You named a target this format has no path for. Run `deckprobe targets --format <fmt>` |
 | `2` | CLI syntax error, or the file is missing/unreadable | Fix the flags or the path |
-| `3` | Unsupported or unrecognized format | Check the extension against `deckprobe formats` |
+| `3` | Unsupported or unrecognized format | Check that the bytes are a supported document. Renaming cannot fix this |
 | `4` | Malformed input or budget exceeded | Genuinely damaged file, or raise `-b`/`-x`/`-e`/`-T`. See `references/limits.md` |
 | `5` | `--strict` and a target was unresolved | The report is on stdout; decide whether the missing target matters |
 | `6` | Internal failure | A bug. Report it |
@@ -187,10 +187,10 @@ exits with the highest per-record status. Each record is a JSON string path, `{"
 needs stable attribution; JSONL error envelopes echo that `id` and the original `path` under
 `input`.
 
-For bytes on stdin, `-n` supplies the logical filename that selects the format:
+For bytes on stdin, omit the name or use `-n` to check a supplied filename.
 
 ```bash
-deckprobe -n report.pdf -t @security - < "./report.pdf"
+deckprobe -t @security - < "./report.pdf"
 ```
 
 ## 8. What DeckProbe will not do
@@ -200,9 +200,10 @@ connection and never resolves an external reference. Legacy XML iWork packages a
 design — only modern IWA is supported. `.xlsb` is identity-only. PDF XMP is not merged into the
 metadata targets.
 
-Routing is by filename extension, then verified against the container. Renaming a `.pptx` to `.docx`
-returns `MALFORMED_INPUT`, and `-f`/`--input-format` is an assertion, not an override — it cannot
-force an unrelated parser onto a file.
+Trust `driver.profile` for routing. A PPTX renamed to `.docx` still uses PowerPoint.
+Check diagnostics for `EXTENSION_MISMATCH` or `EXTENSION_MISSING`. Use `-f pptx` to
+assert content or `--require-extension-match` to require a compatible name. Neither
+flag can override ambiguous or unrecognized bytes.
 
 Read probe results from stdout. If stdout is empty, report the failure without guessing a result.
 

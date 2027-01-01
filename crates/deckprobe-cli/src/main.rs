@@ -23,12 +23,12 @@ mod install;
     name = "deckprobe",
     version,
     about = "Inspect PDF, Microsoft Office, and Apple iWork documents with bounded probes",
-    long_about = "Inspect PDF, Microsoft Office, and modern Apple iWork documents with bounded, target-driven probes.\n\nDeckProbe sends local files, stdin bytes, and JSONL inputs through the same source-independent engine. It routes by the supplied filename extension, verifies that the container and internal document type agree, reads only the paths needed for the requested targets, and writes schema-v2 JSON reports to standard output.",
+    long_about = "Inspect PDF, Microsoft Office, and modern Apple iWork documents with bounded, target-driven probes.\n\nDeckProbe sends local files, stdin bytes, and JSONL inputs through the same source-independent engine. It identifies document formats from signatures and internal structures, checks the optional filename extension, reads only the paths needed for the requested targets, and writes schema-v2 JSON reports to standard output.",
     override_usage = "deckprobe [OPTIONS] <INPUT>\n       deckprobe --jsonl [OPTIONS]\n       deckprobe <COMMAND> [OPTIONS]",
     subcommand_help_heading = "Commands",
     subcommand_value_name = "COMMAND",
     after_help = "Run 'deckprobe --help' for examples and exit-status details.",
-    after_long_help = "EXAMPLES:\n  Inspect a local document:\n    deckprobe report.pdf\n\n  Probe raw stdin bytes using a logical filename for format routing:\n    cat report.pdf | deckprobe -n report.pdf -\n\n  Probe one path or base64 payload per JSONL record:\n    printf '%s\\n' '{\"path\":\"report.pdf\"}' | deckprobe --jsonl\n\n  Request several targets with short aliases and compact output:\n    deckprobe -t title,page_count --view values report.pdf\n\n  Combine target presets in one probe:\n    deckprobe -l m -t @summary,@security -p deck.pptx\n\n  Discover supported formats or targets:\n    deckprobe formats --pretty\n    deckprobe targets pdf --pretty\n\n  Install the agent skill for your coding agent:\n    deckprobe install --skills\n    deckprobe install --skills --agent claude --global\n\n  Generate a man page from this command model:\n    deckprobe generate man > deckprobe.1\n    deckprobe generate man -d ./man\n\nEXIT STATUS:\n  0  Success (including unresolved targets unless --strict is used)\n  1  Invalid request or unsupported target\n  2  Command-line syntax error or source I/O error\n  3  Unsupported or unrecognized input format\n  4  Malformed input or probe budget exceeded\n  5  Unresolved requested target with --strict\n  6  Internal parser or report-serialization failure"
+    after_long_help = "EXAMPLES:\n  Inspect a local document:\n    deckprobe report.pdf\n\n  Probe raw stdin bytes with an optional display name:\n    cat report.pdf | deckprobe -n report.pdf -\n\n  Probe one path or base64 payload per JSONL record:\n    printf '%s\\n' '{\"path\":\"report.pdf\"}' | deckprobe --jsonl\n\n  Request several targets with short aliases and compact output:\n    deckprobe -t title,page_count --view values report.pdf\n\n  Combine target presets in one probe:\n    deckprobe -l m -t @summary,@security -p deck.pptx\n\n  Discover supported formats or targets:\n    deckprobe formats --pretty\n    deckprobe targets pdf --pretty\n\n  Install the agent skill for your coding agent:\n    deckprobe install --skills\n    deckprobe install --skills --agent claude --global\n\n  Generate a man page from this command model:\n    deckprobe generate man > deckprobe.1\n    deckprobe generate man -d ./man\n\nEXIT STATUS:\n  0  Success (including unresolved targets unless --strict is used)\n  1  Invalid request or unsupported target\n  2  Command-line syntax error or source I/O error\n  3  Unsupported or unrecognized input format\n  4  Malformed input or probe budget exceeded\n  5  Unresolved requested target with --strict\n  6  Internal parser or report-serialization failure"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -38,11 +38,11 @@ struct Cli {
     #[arg(
         value_name = "INPUT",
         conflicts_with = "jsonl",
-        long_help = "Local PDF, Microsoft Office, or modern Apple iWork file to inspect. Use '-' to read one document from stdin together with -n/--stdin-name. The normalized logical filename extension selects the format path; content is then verified."
+        long_help = "Local PDF, Microsoft Office, or modern Apple iWork file to inspect. Use '-' for stdin. Identification uses content even if the name has no extension or the wrong one."
     )]
     input: Option<PathBuf>,
 
-    /// Logical filename, including extension, for raw stdin bytes.
+    /// Optional display name for stdin. Its extension is checked after detection.
     #[arg(
         short = 'n',
         long,
@@ -57,7 +57,7 @@ struct Cli {
         long,
         conflicts_with_all = ["input", "pretty", "stdin_name"],
         help_heading = "Input interpretation",
-        long_help = "Read JSONL records from stdin. Each non-empty line is either a JSON string containing a local path, an object {\"path\":\"...\"}, or an object {\"name\":\"report.pdf\",\"data_base64\":\"...\"}. Object records may include a caller-defined \"id\", which is echoed with the original path on errors. Output is always compact JSONL and processing continues after a per-record error."
+        long_help = "Read JSONL records from stdin. Each non-empty line is either a JSON string containing a local path, an object {\"path\":\"...\"}, or an object {\"name\":\"report.pdf\",\"data_base64\":\"...\"}. The display name for byte records is optional. Object records may include a caller-defined \"id\", which is echoed with the original path on errors. Output is always compact JSONL and processing continues after a per-record error."
     )]
     jsonl: bool,
 
@@ -132,9 +132,13 @@ struct Cli {
         long,
         value_name = "FORMAT",
         help_heading = "Input interpretation",
-        long_help = "Verify that the detected driver or profile matches this value. This option does not bypass signature or extension-based routing."
+        long_help = "Require a particular driver or profile after content identification. Never forces a parser on unverified bytes."
     )]
     input_format: Option<String>,
+
+    /// Reject names missing an extension or incompatible with the detected profile.
+    #[arg(long, help_heading = "Input interpretation")]
+    require_extension_match: bool,
 
     /// Driver option in namespaced key=value form. Repeatable.
     #[arg(
@@ -460,11 +464,7 @@ fn run(cli: Cli) -> deckprobe_core::Result<u8> {
         .as_ref()
         .ok_or_else(|| DeckProbeError::InvalidRequest("missing input file".to_owned()))?;
     let source: std::sync::Arc<dyn ProbeSource> = if input.as_os_str() == "-" {
-        let name = cli.stdin_name.as_deref().ok_or_else(|| {
-            DeckProbeError::InvalidRequest(
-                "--stdin-name with a filename extension is required when INPUT is '-'".to_owned(),
-            )
-        })?;
+        let name = cli.stdin_name.as_deref().unwrap_or("stdin");
         let bytes = read_stdin_document(&options)?;
         std::sync::Arc::new(MemorySource::with_kind(name, "stdin", bytes))
     } else {
@@ -510,6 +510,7 @@ fn probe_options(cli: &Cli) -> deckprobe_core::Result<ProbeOptions> {
         allow_piggyback: !cli.no_piggyback,
         format_options,
         input_format: cli.input_format.clone(),
+        require_extension_match: cli.require_extension_match,
         plan_only: cli.plan_only,
         telemetry: cli.telemetry,
         budget: BudgetOverrides {
@@ -689,7 +690,7 @@ fn jsonl_source(
         JsonlInput::Record {
             id: _,
             path: None,
-            name: Some(name),
+            name,
             data_base64: Some(data),
         } => {
             let mut budget = Budget::for_level(options.level);
@@ -717,13 +718,13 @@ fn jsonl_source(
                 )));
             }
             Ok(std::sync::Arc::new(MemorySource::with_kind(
-                name,
+                name.unwrap_or_else(|| "input".to_owned()),
                 "jsonl_bytes",
                 bytes,
             )))
         }
         _ => Err(DeckProbeError::InvalidRequest(
-            "JSONL object must contain either path, or name plus data_base64".to_owned(),
+            "JSONL object must contain either path or data_base64".to_owned(),
         )),
     }
 }

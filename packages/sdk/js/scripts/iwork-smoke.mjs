@@ -211,6 +211,12 @@ const packageDirectory = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const wasm = readFileSync(resolve(packageDirectory, "wasm/deckprobe_wasm_bg.wasm"));
 
 await initDeckProbe(wasm);
+for (const [name, code] of [[undefined, "EXTENSION_MISSING"], ["slides.pages", "EXTENSION_MISMATCH"]]) {
+  const result = await probe(modernKeynote(), { name, targets: ["slide_count"] });
+  assert.equal(result.driver.profile, "key");
+  assert.equal(result.results["keynote.slide_count"].value, 1);
+  assert.equal(result.diagnostics[0].code, code);
+}
 const report = await probe(modernKeynote(), {
   name: "synthetic.key",
   level: "deep",

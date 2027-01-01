@@ -330,7 +330,17 @@ impl FormatDriver for PdfDriver {
                     let bytes = if let Some(session) = &session {
                         session.bytes.as_slice()
                     } else {
-                        owned = context.read_prefix(8192)?;
+                        let length = if request.targets.contains("pdf.linearized")
+                            || plan
+                                .piggyback_targets
+                                .iter()
+                                .any(|target| target == "pdf.linearized")
+                        {
+                            8192
+                        } else {
+                            8
+                        };
+                        owned = context.read_prefix(length)?;
                         owned.as_slice()
                     };
                     output.extend(deckprobe_core::identity_evidence(
@@ -350,7 +360,7 @@ impl FormatDriver for PdfDriver {
                     ));
                     output.push(Evidence::resolved(
                         "pdf.linearized",
-                        contains_ascii(bytes, b"/Linearized"),
+                        contains_ascii(&bytes[..bytes.len().min(8192)], b"/Linearized"),
                         Confidence::High,
                         path,
                         "first 8 KiB",
@@ -1078,14 +1088,26 @@ fn trim_ascii(mut bytes: &[u8]) -> &[u8] {
     bytes
 }
 
+/// Only a versioned header at offset zero is strong enough to select PDF.
+/// A marker inside an unrelated file cannot identify its outer format.
+pub fn has_header(bytes: &[u8]) -> Result<bool> {
+    if !bytes.starts_with(b"%PDF-") {
+        return Ok(false);
+    }
+    if pdf_version(bytes).is_none() {
+        return Err(DeckProbeError::MalformedInput(
+            "invalid PDF version header".into(),
+        ));
+    }
+    Ok(true)
+}
+
 fn pdf_version(bytes: &[u8]) -> Option<String> {
-    let start = bytes.windows(5).position(|value| value == b"%PDF-")? + 5;
-    let tail = &bytes[start..bytes.len().min(start + 8)];
-    let length = tail
-        .iter()
-        .position(|value| !value.is_ascii_digit() && *value != b'.')
-        .unwrap_or(tail.len());
-    Some(String::from_utf8_lossy(&tail[..length]).into_owned())
+    let version = bytes.strip_prefix(b"%PDF-")?.get(..3)?;
+    if !matches!(version, [b'0'..=b'9', b'.', b'0'..=b'9']) {
+        return None;
+    }
+    Some(String::from_utf8_lossy(version).into_owned())
 }
 
 fn contains_ascii(haystack: &[u8], needle: &[u8]) -> bool {

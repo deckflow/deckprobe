@@ -1,15 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use deckprobe_core::{
-    Confidence, DeckProbeError, Evidence, ExecutionPlan, FormatDriver, FormatProfile, OptionSpec,
-    PathDescriptor, ProbeContext, ProbeLevel, ProbeRequest, Result, TargetScope, TargetSpec,
-    TargetStatus, common_target_specs,
+    BoxedProbeReader, BudgetedReader, Confidence, DeckProbeError, Evidence, ExecutionPlan,
+    FormatDriver, FormatProfile, OptionSpec, PathDescriptor, Prepared, ProbeContext, ProbeLevel,
+    ProbeRequest, Result, TargetScope, TargetSpec, TargetStatus, common_target_specs,
 };
-use office_oxide::cfb::CfbReader;
+use office_oxide::cfb::{CfbReader, EntryType};
 use office_oxide::doc::DocDocument;
 use office_oxide::ppt::{PptDocument, TextType};
 use office_oxide::xls::XlsDocument;
 use serde_json::json;
+
+type CompoundFile = CfbReader<BudgetedReader<BoxedProbeReader>>;
 
 pub const LEGACY_DOC: FormatProfile = FormatProfile {
     driver: "office-legacy",
@@ -43,24 +45,34 @@ pub const ENCRYPTED_OOXML: FormatProfile = FormatProfile {
     ],
 };
 
-pub fn profile_for_extension(extension: Option<&str>) -> FormatProfile {
-    match extension.unwrap_or_default() {
-        "doc" | "dot" => LEGACY_DOC,
-        "xls" | "xlt" => LEGACY_XLS,
-        "ppt" | "pps" | "pot" => LEGACY_PPT,
-        "docx" | "docm" | "dotx" | "dotm" | "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "pptx"
-        | "pptm" | "ppsx" | "ppsm" | "potx" | "potm" => ENCRYPTED_OOXML,
-        _ => LEGACY_DOC,
-    }
-}
-
 pub struct OfficeLegacyDriver {
+    prepared: Prepared<CompoundFile>,
     profile: FormatProfile,
 }
 
 impl OfficeLegacyDriver {
     pub fn new(profile: FormatProfile) -> Self {
-        Self { profile }
+        Self {
+            profile,
+            prepared: Prepared::default(),
+        }
+    }
+
+    pub fn detect(context: &mut ProbeContext) -> Result<Self> {
+        let (cfb, profile) = open_compound_file(context)?;
+        Ok(Self {
+            profile,
+            prepared: Prepared::new(context, cfb),
+        })
+    }
+
+    fn subtype_target(&self) -> &'static [&'static str] {
+        match self.profile.profile {
+            "doc" => &["word.is_template"],
+            "xls" => &["excel.is_template"],
+            "ppt" => &["powerpoint.presentation_kind"],
+            _ => &[],
+        }
     }
 
     fn profile_targets(&self) -> Vec<TargetSpec> {
@@ -151,7 +163,7 @@ impl OfficeLegacyDriver {
                 ),
                 TargetSpec::new(
                     "powerpoint.presentation_kind",
-                    "presentation/show/template",
+                    "Suffix hint only: presentation/show/template",
                     "string",
                     Format,
                     Metadata,
@@ -168,19 +180,13 @@ impl OfficeLegacyDriver {
                 "word.word_count",
                 "word.character_count",
                 "word.paragraph_count",
-                "word.is_template",
             ],
             "xls" => &[
                 "excel.sheet_count",
                 "excel.sheet_names",
-                "excel.is_template",
                 "excel.binary_workbook",
             ],
-            "ppt" => &[
-                "powerpoint.slide_count",
-                "powerpoint.notes_slide_count",
-                "powerpoint.presentation_kind",
-            ],
+            "ppt" => &["powerpoint.slide_count", "powerpoint.notes_slide_count"],
             _ => &[],
         }
     }
@@ -325,6 +331,13 @@ impl FormatDriver for OfficeLegacyDriver {
                 8,
             ),
             PathDescriptor::new(
+                "office_legacy.subtype_hint",
+                self.subtype_target(),
+                ProbeLevel::Metadata,
+                Confidence::Low,
+                1,
+            ),
+            PathDescriptor::new(
                 "office_legacy.content_statistics",
                 self.statistic_targets(),
                 ProbeLevel::Metadata,
@@ -350,31 +363,24 @@ impl FormatDriver for OfficeLegacyDriver {
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
         let mut output = Vec::new();
-        let needs_cfb = plan.paths.iter().any(|path| {
-            matches!(
-                path.as_str(),
-                "office_legacy.cfb_inventory" | "office_legacy.summary_information"
-            )
-        });
-        let mut cfb = if needs_cfb {
-            Some(
-                CfbReader::new(context.open_budgeted_reader()?).map_err(|error| {
-                    map_legacy_error(context, "cannot parse CFB directory", error)
-                })?,
-            )
-        } else {
-            None
+        let mut cfb = match self.prepared.take(context)? {
+            Some(cfb) => cfb,
+            None => {
+                let (cfb, actual) = open_compound_file(context)?;
+                if self.profile.profile != actual.profile {
+                    return Err(DeckProbeError::MalformedInput(
+                        "CFB root streams conflict with requested profile".into(),
+                    ));
+                }
+                cfb
+            }
         };
-        if let Some(cfb) = cfb.as_ref() {
-            validate_kind(cfb, self.profile.profile)?;
-        }
 
         for path in &plan.paths {
             context.check_time()?;
             match path.as_str() {
                 "office_legacy.cfb_inventory" => {
-                    let cfb = cfb.as_ref().expect("CFB session");
-                    let kind = detected_kind(cfb).expect("validated CFB kind");
+                    let kind = self.profile.profile;
                     let encrypted = kind == "encrypted-ooxml";
                     let macros = cfb.entries().iter().any(|entry| {
                         let name = entry.name.to_ascii_lowercase();
@@ -455,7 +461,12 @@ impl FormatDriver for OfficeLegacyDriver {
                         ),
                         Evidence::resolved(
                             "office.cfb_entry_count",
-                            json!(cfb.entries().len()),
+                            json!(
+                                cfb.entries()
+                                    .iter()
+                                    .filter(|e| e.entry_type != EntryType::Empty)
+                                    .count()
+                            ),
                             Confidence::Exact,
                             path,
                             "CFB directory",
@@ -470,13 +481,37 @@ impl FormatDriver for OfficeLegacyDriver {
                     ]);
                 }
                 "office_legacy.summary_information" => {
-                    let cfb = cfb.as_mut().expect("CFB session");
                     let summary = cfb
                         .open_stream("\u{5}SummaryInformation")
                         .ok()
                         .map(|bytes| parse_summary_information(&bytes))
                         .unwrap_or_default();
                     output.extend(summary_evidence(&summary, path, self.profile.profile));
+                }
+                "office_legacy.subtype_hint" => {
+                    let Some(&target) = self.subtype_target().first() else {
+                        continue;
+                    };
+                    let extension = context.extension().unwrap_or_default();
+                    let hint = match extension.as_str() {
+                        "dot" | "xlt" => json!(true),
+                        "doc" | "xls" => json!(false),
+                        "pps" => json!("show"),
+                        "pot" => json!("template"),
+                        "ppt" => json!("presentation"),
+                        _ => serde_json::Value::Null,
+                    };
+                    output.push(if self.profile.extensions.contains(&extension.as_str()) {
+                        Evidence::resolved(
+                            target,
+                            hint,
+                            Confidence::Low,
+                            path,
+                            "input extension only, subtype unverified",
+                        )
+                    } else {
+                        Evidence::unresolved(target, TargetStatus::Unknown, path)
+                    });
                 }
                 "office_legacy.content_statistics" => {
                     output.extend(content_statistics(context, &self.profile, path)?);
@@ -493,35 +528,82 @@ impl FormatDriver for OfficeLegacyDriver {
     }
 }
 
-fn detected_kind<R: std::io::Read + std::io::Seek>(cfb: &CfbReader<R>) -> Option<&'static str> {
-    if cfb.has_stream("EncryptionInfo") && cfb.has_stream("EncryptedPackage") {
-        Some("encrypted-ooxml")
-    } else if cfb.has_stream("WordDocument") {
-        Some("doc")
-    } else if cfb.has_stream("Workbook") || cfb.has_stream("Book") {
-        Some("xls")
-    } else if cfb.has_stream("PowerPoint Document") || cfb.has_stream("PP97_DUALSTORAGE") {
-        Some("ppt")
-    } else {
-        None
+fn open_compound_file(context: &mut ProbeContext) -> Result<(CompoundFile, FormatProfile)> {
+    // Validate sector exponents before the CFB reader uses them as shift counts.
+    let header = context.read_prefix(34)?;
+    if !matches!(header.get(30..34), Some([9 | 12, 0, 6, 0])) {
+        return Err(DeckProbeError::MalformedInput(
+            "invalid CFB sector sizes".into(),
+        ));
     }
-}
-
-fn validate_kind<R: std::io::Read + std::io::Seek>(
-    cfb: &CfbReader<R>,
-    expected: &str,
-) -> Result<()> {
-    let actual = detected_kind(cfb).ok_or_else(|| {
-        DeckProbeError::MalformedInput(
-            "CFB container has no supported Office main stream".to_owned(),
-        )
-    })?;
-    if actual != expected {
-        return Err(DeckProbeError::MalformedInput(format!(
-            ".{expected} suffix does not match CFB {actual} content"
+    let cfb = CfbReader::new(context.open_budgeted_reader()?)
+        .map_err(|e| map_legacy_error(context, "cannot parse CFB directory", e))?;
+    let entries = cfb.entries();
+    let count = entries
+        .iter()
+        .filter(|item| item.entry_type != EntryType::Empty)
+        .count();
+    if count > context.budget().max_archive_entries {
+        return Err(DeckProbeError::BudgetExceeded(format!(
+            "CFB directory entries {} exceed budget {}",
+            count,
+            context.budget().max_archive_entries
         )));
     }
-    Ok(())
+    let profile = identify_streams(entries)?;
+    context.check_time()?;
+    Ok((cfb, profile))
+}
+
+// A flat search would include documents in embedded storages. Inspect only
+// the root sibling tree and bound traversal even for cyclic directory links.
+fn identify_streams(entries: &[office_oxide::cfb::DirEntry]) -> Result<FormatProfile> {
+    let root = entries
+        .first()
+        .filter(|entry| entry.entry_type == EntryType::RootStorage)
+        .ok_or_else(|| DeckProbeError::MalformedInput("missing CFB root storage".into()))?;
+    let mut pending = vec![root.child];
+    let mut visited = vec![false; entries.len()];
+    let mut streams = BTreeSet::new();
+    while let Some(index) = pending.pop() {
+        if index == u32::MAX {
+            continue;
+        }
+        let index = index as usize;
+        if index == 0 || index >= entries.len() || visited[index] {
+            return Err(DeckProbeError::MalformedInput(
+                "invalid CFB directory links".into(),
+            ));
+        }
+        visited[index] = true;
+        let item = &entries[index];
+        pending.extend([item.left_sibling, item.right_sibling]);
+        if item.entry_type == EntryType::Stream {
+            streams.insert(item.name.to_ascii_lowercase());
+        }
+    }
+    let mut candidates = Vec::new();
+    if streams.contains("encryptioninfo") && streams.contains("encryptedpackage") {
+        candidates.push(ENCRYPTED_OOXML);
+    }
+    if streams.contains("worddocument") {
+        candidates.push(LEGACY_DOC);
+    }
+    if streams.contains("workbook") || streams.contains("book") {
+        candidates.push(LEGACY_XLS);
+    }
+    if streams.contains("powerpoint document") || streams.contains("pp97_dualstorage") {
+        candidates.push(LEGACY_PPT);
+    }
+    match candidates.as_slice() {
+        [profile] => Ok(*profile),
+        [] => Err(DeckProbeError::UnsupportedFormat(
+            "CFB has no supported Office root streams".into(),
+        )),
+        _ => Err(DeckProbeError::MalformedInput(
+            "ambiguous Office root streams in CFB".into(),
+        )),
+    }
 }
 
 fn office_kind(kind: &str) -> &str {
@@ -566,13 +648,6 @@ fn content_statistics(
                     path,
                     "DOC piece table",
                 ),
-                Evidence::resolved(
-                    "word.is_template",
-                    context.extension().as_deref() == Some("dot"),
-                    Confidence::Exact,
-                    path,
-                    "input suffix",
-                ),
             ]
         }
         "xls" => {
@@ -599,13 +674,6 @@ fn content_statistics(
                     "BIFF workbook stream",
                 ),
                 Evidence::resolved(
-                    "excel.is_template",
-                    context.extension().as_deref() == Some("xlt"),
-                    Confidence::Exact,
-                    path,
-                    "input suffix",
-                ),
-                Evidence::resolved(
                     "excel.binary_workbook",
                     true,
                     Confidence::Exact,
@@ -627,11 +695,6 @@ fn content_statistics(
                         .any(|run| run.text_type == TextType::Notes)
                 })
                 .count();
-            let presentation_kind = match context.extension().as_deref() {
-                Some("pps") => "show",
-                Some("pot") => "template",
-                _ => "presentation",
-            };
             vec![
                 Evidence::resolved(
                     "powerpoint.slide_count",
@@ -646,13 +709,6 @@ fn content_statistics(
                     Confidence::Exact,
                     path,
                     "PPT text records",
-                ),
-                Evidence::resolved(
-                    "powerpoint.presentation_kind",
-                    presentation_kind,
-                    Confidence::Exact,
-                    path,
-                    "input suffix",
                 ),
             ]
         }
@@ -792,6 +848,9 @@ fn map_legacy_error(
     error: impl std::fmt::Display,
 ) -> DeckProbeError {
     let message = error.to_string();
+    if let Some(reason) = context.budget_failure() {
+        return DeckProbeError::BudgetExceeded(reason);
+    }
     if context.check_time().is_err() || message.contains("deckprobe") {
         DeckProbeError::BudgetExceeded(message)
     } else {

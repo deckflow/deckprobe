@@ -26,6 +26,17 @@ export const targetsSchema = z
       "explicitly.",
   );
 
+export const inputFormatSchema = z
+  .string()
+  .min(1)
+  .max(48)
+  .describe("Assert a detected driver or profile, e.g. powerpoint or pptx. Cannot force a parser.");
+export const requireExtensionMatchSchema = z
+  .boolean()
+  .describe(
+    "Require a compatible filename suffix after detection. Optional on content_first engines.",
+  );
+
 export const slidesSchema = z
   .string()
   .max(32)

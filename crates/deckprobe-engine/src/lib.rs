@@ -8,12 +8,15 @@ use deckprobe_core::{
 };
 use deckprobe_format_excel::ExcelDriver;
 use deckprobe_format_iwork::{IworkDriver, IworkKind};
-use deckprobe_format_office_legacy::{OfficeLegacyDriver, profile_for_extension};
+use deckprobe_format_office_legacy::OfficeLegacyDriver;
 use deckprobe_format_pdf::PdfDriver;
 use deckprobe_format_powerpoint::PowerPointDriver;
 use deckprobe_format_word::WordDriver;
 use serde::Serialize;
 use serde_json::{Value, json};
+
+mod detect;
+pub use detect::detect_driver;
 
 pub const SCHEMA_VERSION: u32 = 2;
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -24,12 +27,22 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
     options.budget.apply_to(&mut budget);
     let mut context = ProbeContext::new(source, budget)?;
     let driver = detect_driver(&mut context)?;
+    context.check_time()?;
+    let extension_notice = detect::extension_diagnostic(&context, driver.profile());
+    if options.require_extension_match
+        && let Some(notice) = &extension_notice
+    {
+        return Err(DeckProbeError::InvalidRequest(format!(
+            "--require-extension-match: {}",
+            notice.message
+        )));
+    }
 
     if let Some(forced) = &options.input_format {
         let normalized = forced.to_ascii_lowercase();
         if !forced_format_matches(&normalized, &*driver) {
             return Err(DeckProbeError::InvalidRequest(format!(
-                "forced format {forced} does not match detected {}/{}",
+                "requested format {forced} does not match detected {}/{}",
                 driver.id(),
                 driver.profile().profile
             )));
@@ -88,7 +101,7 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
         .chain(plan.piggyback_targets.iter())
         .cloned()
         .collect::<BTreeSet<_>>();
-    let (results, diagnostics, unresolved_targets) = merge_results(
+    let (results, mut diagnostics, unresolved_targets) = merge_results(
         &displayed_targets,
         &plan.unresolved_targets,
         evidence,
@@ -96,6 +109,7 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
         &request,
         &driver.explicit_targets(),
     );
+    diagnostics.extend(extension_notice);
     let status = if !options.plan_only && !unresolved_targets.is_empty() {
         "partial"
     } else {
@@ -173,6 +187,12 @@ pub fn formats_report() -> Value {
         "schema_version": SCHEMA_VERSION,
         "tool_version": TOOL_VERSION,
         "status": "ok",
+        "detection": {
+            "policy": "content_first",
+            "extension_required": false,
+            "extension_diagnostics": ["EXTENSION_MISSING","EXTENSION_MISMATCH"],
+            "conflicting_roots": "reject"
+        },
         "formats": [
             {"driver": "pdf", "profiles": ["pdf"], "support": "2.0"},
             {"driver": "word", "profiles": ["docx", "docm", "dotx", "dotm"], "support": "2.0"},
@@ -365,67 +385,6 @@ pub fn error_exit_code(error: &DeckProbeError) -> u8 {
     }
 }
 
-pub fn detect_driver(context: &mut ProbeContext) -> Result<Box<dyn FormatDriver>> {
-    let extension = context.extension().ok_or_else(|| {
-        DeckProbeError::UnsupportedFormat("input filename has no extension".to_owned())
-    })?;
-    let signature = context.read_prefix(8)?;
-    let is_pdf = signature.starts_with(b"%PDF-");
-    let is_zip = matches!(
-        signature.get(..4),
-        Some(b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08")
-    );
-    let is_cfb = signature == [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-
-    let mismatch = |expected: &str| {
-        DeckProbeError::MalformedInput(format!(
-            ".{extension} input does not contain the expected {expected} container"
-        ))
-    };
-    Ok(match extension.as_str() {
-        "pdf" if is_pdf => Box::new(PdfDriver::new()),
-        "pdf" => return Err(mismatch("PDF")),
-        "doc" | "dot" | "xls" | "xlt" | "ppt" | "pps" | "pot" if is_cfb => Box::new(
-            OfficeLegacyDriver::new(profile_for_extension(Some(&extension))),
-        ),
-        "doc" | "dot" | "xls" | "xlt" | "ppt" | "pps" | "pot" => {
-            return Err(mismatch("CFB/OLE"));
-        }
-        "docx" | "docm" | "dotx" | "dotm" | "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "pptx"
-        | "pptm" | "ppsx" | "ppsm" | "potx" | "potm"
-            if is_cfb =>
-        {
-            Box::new(OfficeLegacyDriver::new(
-                deckprobe_format_office_legacy::ENCRYPTED_OOXML,
-            ))
-        }
-        "docx" if is_zip => Box::new(WordDriver::new(deckprobe_format_ooxml::DOCX)),
-        "docm" if is_zip => Box::new(WordDriver::new(deckprobe_format_ooxml::DOCM)),
-        "dotx" if is_zip => Box::new(WordDriver::new(deckprobe_format_ooxml::DOTX)),
-        "dotm" if is_zip => Box::new(WordDriver::new(deckprobe_format_ooxml::DOTM)),
-        "xlsx" if is_zip => Box::new(ExcelDriver::new(deckprobe_format_ooxml::XLSX)),
-        "xlsm" if is_zip => Box::new(ExcelDriver::new(deckprobe_format_ooxml::XLSM)),
-        "xltx" if is_zip => Box::new(ExcelDriver::new(deckprobe_format_ooxml::XLTX)),
-        "xltm" if is_zip => Box::new(ExcelDriver::new(deckprobe_format_ooxml::XLTM)),
-        "xlsb" if is_zip => Box::new(ExcelDriver::new(deckprobe_format_ooxml::XLSB)),
-        "pptx" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::PPTX)),
-        "pptm" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::PPTM)),
-        "ppsx" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::PPSX)),
-        "ppsm" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::PPSM)),
-        "potx" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::POTX)),
-        "potm" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::POTM)),
-        "key" if is_zip => Box::new(IworkDriver::open(context, IworkKind::Keynote)?),
-        "numbers" if is_zip => Box::new(IworkDriver::open(context, IworkKind::Numbers)?),
-        "pages" if is_zip => Box::new(IworkDriver::open(context, IworkKind::Pages)?),
-        "key" | "numbers" | "pages" => return Err(mismatch("ZIP/IWA")),
-        "docx" | "docm" | "dotx" | "dotm" | "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "pptx"
-        | "pptm" | "ppsx" | "ppsm" | "potx" | "potm" => {
-            return Err(mismatch("ZIP/OPC or encrypted CFB"));
-        }
-        _ => return Err(DeckProbeError::UnsupportedFormat(format!(".{extension}"))),
-    })
-}
-
 pub fn driver_for_name(name: &str) -> Result<Box<dyn FormatDriver>> {
     let name = name.to_ascii_lowercase();
     Ok(match name.as_str() {
@@ -448,13 +407,16 @@ pub fn driver_for_name(name: &str) -> Result<Box<dyn FormatDriver>> {
         "keynote" | "key" => Box::new(IworkDriver::new(IworkKind::Keynote)),
         "numbers" => Box::new(IworkDriver::new(IworkKind::Numbers)),
         "pages" => Box::new(IworkDriver::new(IworkKind::Pages)),
-        "legacy" | "ppt" => Box::new(OfficeLegacyDriver::new(
+        "encrypted-ooxml" => Box::new(OfficeLegacyDriver::new(
+            deckprobe_format_office_legacy::ENCRYPTED_OOXML,
+        )),
+        "legacy" | "ppt" | "pps" | "pot" => Box::new(OfficeLegacyDriver::new(
             deckprobe_format_office_legacy::LEGACY_PPT,
         )),
-        "doc" => Box::new(OfficeLegacyDriver::new(
+        "doc" | "dot" => Box::new(OfficeLegacyDriver::new(
             deckprobe_format_office_legacy::LEGACY_DOC,
         )),
-        "xls" => Box::new(OfficeLegacyDriver::new(
+        "xls" | "xlt" => Box::new(OfficeLegacyDriver::new(
             deckprobe_format_office_legacy::LEGACY_XLS,
         )),
         _ => return Err(DeckProbeError::UnsupportedFormat(name)),

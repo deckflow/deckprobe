@@ -23,7 +23,12 @@ describe("stdio transport", () => {
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [entry],
-      env: { DECKPROBE_MCP_ROOTS: dirname(PDF_MINIMAL) },
+      env: {
+        DECKPROBE_MCP_ROOTS: dirname(PDF_MINIMAL),
+        ...(process.env.DECKPROBE_MCP_BIN
+          ? { DECKPROBE_MCP_BIN: process.env.DECKPROBE_MCP_BIN }
+          : {}),
+      },
     });
     const client = new Client({ name: "deckprobe-mcp-e2e", version: "0.0.0" });
 

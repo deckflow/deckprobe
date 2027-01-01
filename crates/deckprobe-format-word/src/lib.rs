@@ -18,11 +18,26 @@ use serde_json::json;
 
 pub struct WordDriver {
     profile: FormatProfile,
+    prepared: deckprobe_core::Prepared<deckprobe_format_ooxml::PackageSession>,
 }
 
 impl WordDriver {
     pub fn new(profile: FormatProfile) -> Self {
-        Self { profile }
+        Self {
+            profile,
+            prepared: Default::default(),
+        }
+    }
+
+    pub fn from_session(
+        context: &ProbeContext,
+        profile: FormatProfile,
+        session: deckprobe_format_ooxml::PackageSession,
+    ) -> Self {
+        Self {
+            profile,
+            prepared: deckprobe_core::Prepared::new(context, session),
+        }
     }
 
     fn word_targets() -> Vec<TargetSpec> {
@@ -327,7 +342,10 @@ impl FormatDriver for WordDriver {
         request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
-        let mut session = Some(OoxmlSession::open(context)?);
+        let mut session = Some(match self.prepared.take(context)? {
+            Some(session) => session,
+            None => OoxmlSession::open(context)?,
+        });
         session
             .as_mut()
             .expect("package session")

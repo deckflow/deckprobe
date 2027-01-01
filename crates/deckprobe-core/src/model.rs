@@ -172,6 +172,8 @@ pub struct ProbeOptions {
     pub allow_piggyback: bool,
     pub format_options: BTreeMap<String, String>,
     pub input_format: Option<String>,
+    /// Enforce naming policy after identification. Never routes by name.
+    pub require_extension_match: bool,
     pub plan_only: bool,
     pub telemetry: bool,
     pub budget: BudgetOverrides,
@@ -188,6 +190,7 @@ impl Default for ProbeOptions {
             allow_piggyback: true,
             format_options: BTreeMap::new(),
             input_format: None,
+            require_extension_match: false,
             plan_only: false,
             telemetry: false,
             budget: BudgetOverrides::default(),
@@ -395,7 +398,7 @@ pub fn common_target_specs() -> Vec<TargetSpec> {
         ),
         TargetSpec::new(
             "document.format_profile",
-            "Detected suffix/profile",
+            "Content-detected format profile",
             "string",
             Common,
             Header,
@@ -423,7 +426,7 @@ pub fn common_target_specs() -> Vec<TargetSpec> {
         ),
         TargetSpec::new(
             "document.extension_matches",
-            "Extension matches detected format",
+            "Supplied extension is compatible with the content profile (false if absent)",
             "bool",
             Common,
             Header,

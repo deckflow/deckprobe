@@ -4,6 +4,11 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+- Identify PDF, OOXML, iWork and legacy Office documents from content before planning. Renamed and anonymous inputs produce extension diagnostics. Unknown bytes and ambiguous containers fail without guessing from the name.
+- Use the package root relationship for the OOXML conformance signal. If the relationship is absent, report unknown.
+- Make stdin, JSONL payload and SDK byte names optional. Add `--require-extension-match` and `requireExtensionMatch` for callers that need a filename check. Keep `--input-format` as a separate content assertion.
+- Reuse the probe prefix, container metadata and parsed roots in the same budget. Mark legacy Office subtypes inferred from a name as low-confidence estimates.
+
 - Added PowerPoint slide summaries, selection shortcuts, typed discovery hints and MCP selection and optional targets.
 - Reused object scans for summaries and counts. Shared parsed OOXML properties now include saved editing minutes.
 - Auto slide counts prefer presentation order. Hidden counts follow slide relationships and leave the default preset to avoid an implicit scan of every slide.

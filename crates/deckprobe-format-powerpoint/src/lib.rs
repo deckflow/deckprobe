@@ -18,11 +18,26 @@ use serde_json::json;
 
 pub struct PowerPointDriver {
     profile: FormatProfile,
+    prepared: deckprobe_core::Prepared<deckprobe_format_ooxml::PackageSession>,
 }
 
 impl PowerPointDriver {
     pub fn new(profile: FormatProfile) -> Self {
-        Self { profile }
+        Self {
+            profile,
+            prepared: Default::default(),
+        }
+    }
+
+    pub fn from_session(
+        context: &ProbeContext,
+        profile: FormatProfile,
+        session: deckprobe_format_ooxml::PackageSession,
+    ) -> Self {
+        Self {
+            profile,
+            prepared: deckprobe_core::Prepared::new(context, session),
+        }
     }
 
     fn powerpoint_targets() -> Vec<TargetSpec> {
@@ -431,7 +446,10 @@ impl FormatDriver for PowerPointDriver {
         request: &ProbeRequest,
         plan: &mut ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
-        let mut session = Some(OoxmlSession::open(context)?);
+        let mut session = Some(match self.prepared.take(context)? {
+            Some(session) => session,
+            None => OoxmlSession::open(context)?,
+        });
         session
             .as_mut()
             .expect("package session")

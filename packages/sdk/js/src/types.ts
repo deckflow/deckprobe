@@ -61,14 +61,17 @@ export interface ProbeOptions {
   targetConfidence?: Record<string, Confidence>;
   allowPiggyback?: boolean;
   formatOptions?: Record<string, string>;
+  /** Assert a driver or profile after reading the bytes. */
   inputFormat?: string;
+  /** Fail if the supplied display name has no compatible suffix. */
+  requireExtensionMatch?: boolean;
   planOnly?: boolean;
   telemetry?: boolean;
   budget?: BudgetOverrides;
 }
 
 export interface ProbeCallOptions extends ProbeOptions {
-  /** Required for bytes and Blob inputs; File inputs use File.name by default. */
+  /** Optional display name. Defaults to File.name for File inputs and "input" for bytes. */
   name?: string;
   /**
    * Value reported as `input.source_kind`. Defaults to `browser_bytes` in the
@@ -185,6 +188,12 @@ export interface FormatsReport {
   schema_version: 2;
   tool_version: string;
   status: "ok";
+  detection?: {
+    policy: "content_first";
+    extension_required: boolean;
+    extension_diagnostics: string[];
+    conflicting_roots: "reject";
+  };
   formats: Array<{
     driver: string;
     profiles: string[];

@@ -94,6 +94,11 @@ Schema bundled with the running engine.
 }
 ```
 
+On content-first engines, `probe` and `probe_batch` can also check the content
+and the filename independently. Set `input_format` to an expected driver or profile
+(such as `powerpoint` or `pptx`). Set `require_extension_match` to `true` to reject
+missing or incompatible extensions on the resolved local paths.
+
 `targets` accepts short names (`slide_count`), canonical names
 (`powerpoint.slide_count`), and presets:
 
@@ -127,6 +132,12 @@ The default `values` view is compact. Request `report` for per-target evidence.
 Use literal paths and expand any globs within the approved directory first.
 
 ### `list_formats` and `list_targets`
+
+When `list_formats` reports `detection.policy: "content_first"`, use the returned
+`driver.profile` to pick follow-up targets. Files without a suffix and renamed
+documents work. Inspect `EXTENSION_MISSING` or `EXTENSION_MISMATCH` in diagnostics.
+For a source checkout, point `DECKPROBE_MCP_BIN` at the matching build. Older
+bundled engines may still require the original filename extension.
 
 `list_targets` takes a `format` (`pdf`, `docx`, `xlsx`, `pptx`, `doc`, `xls`,
 `ppt`, `key`, `numbers`, `pages`) and returns each target's aliases,
