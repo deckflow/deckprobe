@@ -225,7 +225,6 @@ impl FormatDriver for PowerPointDriver {
                     "security.has_macros",
                     "office.package_entry_count",
                     "powerpoint.slide_count",
-                    "powerpoint.hidden_slide_count",
                     "powerpoint.master_count",
                     "powerpoint.layout_count",
                     "powerpoint.slide_size",
@@ -324,6 +323,13 @@ impl FormatDriver for PowerPointDriver {
                 2,
             ),
         ];
+        paths.push(PathDescriptor::new(
+            slide_objects::VISIBILITY,
+            &[slide_objects::VISIBILITY],
+            ProbeLevel::Metadata,
+            Confidence::Exact,
+            24,
+        ));
         for target in [slide_objects::TARGET, slide_motion::TARGET] {
             paths.push(PathDescriptor::new(
                 target,
@@ -344,7 +350,6 @@ impl FormatDriver for PowerPointDriver {
         }
         {
             let mut fields = vec![
-                "powerpoint.hidden_slide_count",
                 "powerpoint.slide_size",
                 "powerpoint.aspect_ratio",
                 "powerpoint.orientation",
@@ -532,6 +537,31 @@ impl FormatDriver for PowerPointDriver {
                         ),
                     ]);
                 }
+                slide_objects::VISIBILITY => {
+                    let value = slide_objects::inventory(
+                        session.as_mut().expect("package session"),
+                        context,
+                        request,
+                        slide_objects::Mode::Visibility,
+                    )?;
+                    output.push(if value["complete"] == true {
+                        let count = value["slides"]
+                            .as_array()
+                            .expect("slide list")
+                            .iter()
+                            .filter(|s| s["hidden"] == true)
+                            .count();
+                        Evidence::resolved(
+                            path,
+                            count,
+                            Confidence::Exact,
+                            path,
+                            "presentation relationships and slide root show attributes",
+                        )
+                    } else {
+                        Evidence::unresolved(path, deckprobe_core::TargetStatus::Unknown, path)
+                    });
+                }
                 slide_objects::TARGET | slide_motion::TARGET => {
                     let mode = if path == slide_objects::TARGET {
                         slide_objects::Mode::Objects
@@ -591,14 +621,6 @@ impl FormatDriver for PowerPointDriver {
                         &xml,
                         &["presentation", "sldidlst", "sldid"],
                     );
-                    let hidden = slides
-                        .iter()
-                        .filter(|attrs| {
-                            attrs.get("show").is_some_and(|value| {
-                                matches!(value.as_str(), "0" | "false" | "off")
-                            })
-                        })
-                        .count();
                     if Self::slide_count_path(request) != "app-properties" {
                         output.push(Evidence::resolved(
                             "powerpoint.slide_count",
@@ -608,13 +630,6 @@ impl FormatDriver for PowerPointDriver {
                             "ppt/presentation.xml",
                         ));
                     }
-                    output.push(Evidence::resolved(
-                        "powerpoint.hidden_slide_count",
-                        json!(hidden),
-                        Confidence::Exact,
-                        path,
-                        "ppt/presentation.xml",
-                    ));
                     match first_element_attributes(&xml, "sldsz").and_then(parse_slide_size) {
                         Some((width, height)) => {
                             let divisor = gcd(width, height).max(1);

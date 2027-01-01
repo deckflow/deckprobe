@@ -114,3 +114,15 @@ fn count_policy() {
     );
     assert_eq!(pinned["results"]["powerpoint.slide_count"]["value"], 9);
 }
+#[test]
+fn visibility_follows_relationships() {
+    let d = probe(&["-t", "hidden_slide_count"], 0);
+    assert_eq!(d["results"]["powerpoint.hidden_slide_count"]["value"], 1);
+    let bad = sample(
+        &["-t", "hidden_slide_count", "--strict"],
+        5,
+        "1",
+        "<broken>",
+    );
+    assert_eq!(bad["status"], "partial");
+}

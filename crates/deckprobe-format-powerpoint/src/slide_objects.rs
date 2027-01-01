@@ -25,6 +25,7 @@ use serde_json::{Map, Value, json};
 
 use crate::slide_motion;
 
+pub const VISIBILITY: &str = "powerpoint.hidden_slide_count";
 pub const TARGET: &str = "powerpoint.slide_objects";
 pub const SLIDES_OPTION: &str = "powerpoint.slides";
 pub const PREVIEW_OPTION: &str = "powerpoint.text_preview_chars";
@@ -40,6 +41,7 @@ const PRESENTATION_PART: &str = "ppt/presentation.xml";
 /// Which inventory a scan produces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    Visibility,
     Objects,
     Motion,
 }
@@ -47,6 +49,7 @@ pub enum Mode {
 impl Mode {
     pub fn target(self) -> &'static str {
         match self {
+            Self::Visibility => VISIBILITY,
             Self::Objects => TARGET,
             Self::Motion => slide_motion::TARGET,
         }
@@ -129,11 +132,15 @@ pub fn inventory<R: Read + Seek>(
     mode: Mode,
 ) -> Result<Value> {
     let target = mode.target();
-    let requested = request.format_options.get(SLIDES_OPTION).ok_or_else(|| {
+    let requested = if mode == Mode::Visibility {
+        "all"
+    } else {
+        request.format_options.get(SLIDES_OPTION).ok_or_else(|| {
         DeckProbeError::InvalidRequest(format!(
             "{target} reads only the slides you choose: add -O slides=N, -O slides=N-M or -O slides=all"
         ))
-    })?;
+    })?.as_str()
+    };
     let selection = Selection::parse(requested).ok_or_else(|| {
         DeckProbeError::InvalidRequest(format!("invalid {SLIDES_OPTION}: {requested}"))
     })?;
@@ -143,7 +150,7 @@ pub fn inventory<R: Read + Seek>(
             .get(PREVIEW_OPTION)
             .and_then(|value| parse_preview_chars(value))
             .unwrap_or(0),
-        Mode::Motion => 0,
+        Mode::Motion | Mode::Visibility => 0,
     };
 
     let entries = session
@@ -192,6 +199,11 @@ pub fn inventory<R: Read + Seek>(
             return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
         }
     };
+    if !presentation.is(Ns::P, "presentation") {
+        return Err(DeckProbeError::MalformedInput(
+            "expected presentation root".into(),
+        ));
+    }
     let presentation_rels = relationship_map(
         scan.relationships(PRESENTATION_PART, None, true)?
             .unwrap_or_default(),
@@ -488,6 +500,7 @@ impl<R: Read + Seek> Scan<'_, R> {
         record.insert("part".to_owned(), json!(part));
         record.insert("hidden".to_owned(), Value::Null);
         match self.mode {
+            Mode::Visibility => {}
             Mode::Objects => {
                 record.insert("layout_part".to_owned(), Value::Null);
                 record.insert("object_count".to_owned(), json!(0));
@@ -513,7 +526,7 @@ impl<R: Read + Seek> Scan<'_, R> {
     ) -> Result<Value> {
         let relationship = relationship_id
             .and_then(|id| presentation_rels.get(id))
-            .filter(|relationship| !relationship.external);
+            .filter(|relationship| !relationship.external && relationship.role() == "slide");
         let Some(relationship) = relationship else {
             self.issue(
                 "missing_relationship",
@@ -572,6 +585,19 @@ impl<R: Read + Seek> Scan<'_, R> {
             }
         };
         drop(xml);
+        if !tree.is(Ns::P, "sld")
+            || tree
+                .attr("show")
+                .is_some_and(|v| !is_true(v) && !is_false(v))
+        {
+            self.issue(
+                "invalid_slide",
+                "invalid slide root or visibility",
+                Some(index),
+                Some(&part),
+            );
+            return Ok(self.empty_slide(record, Some(&part)));
+        }
         let mut record = record;
         record.insert("part".to_owned(), json!(part));
         record.insert(
@@ -579,6 +605,10 @@ impl<R: Read + Seek> Scan<'_, R> {
             json!(tree.attr("show").is_some_and(is_false)),
         );
 
+        if self.mode == Mode::Visibility {
+            record.insert("complete".into(), json!(true));
+            return Ok(Value::Object(record));
+        }
         if self.mode == Mode::Motion {
             let mut issues = Vec::new();
             let complete = slide_motion::analyze(
@@ -1043,6 +1073,7 @@ impl<R: Read + Seek> Scan<'_, R> {
         value.insert(
             "limits".to_owned(),
             match self.mode {
+                Mode::Visibility => json!({}),
                 Mode::Objects => json!({
                     "max_objects": MAX_OBJECTS,
                     "max_depth": MAX_DEPTH,
