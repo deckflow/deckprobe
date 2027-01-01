@@ -55,6 +55,10 @@ pub trait FormatDriver {
     }
 
     fn paths(&self, request: &ProbeRequest) -> Result<Vec<PathDescriptor>>;
+    /// True only if this plan needs a contiguous copy of the source.
+    fn requires_full_input(&self, _plan: &ExecutionPlan) -> bool {
+        false
+    }
     fn validate_options(&self, request: &ProbeRequest) -> Result<()>;
     /// Drivers can revise a plan after inspecting container sizes. The
     /// report must describe the paths actually run, including substitutions.

@@ -7,8 +7,8 @@ use std::process::ExitCode;
 use base64::Engine as _;
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use deckprobe_core::{
-    BoxedProbeReader, Budget, BudgetOverrides, Confidence, DeckProbeError, MemorySource,
-    ProbeLevel, ProbeOptions, ProbeSource,
+    BoxedProbeReader, BudgetOverrides, Confidence, DeckProbeError, MemorySource, ProbeLevel,
+    ProbeOptions, ProbeSource,
 };
 use deckprobe_engine::{
     error_exit_code, error_report, formats_report, probe, report_schema, targets_report,
@@ -445,16 +445,7 @@ fn run(cli: Cli) -> deckprobe_core::Result<u8> {
             "max-input-bytes must be positive".into(),
         ));
     }
-    let mut options = probe_options(&cli)?;
-    if cli.input.as_ref().is_some_and(|p| p.as_os_str() == "-")
-        && let Some(cap) = cli.max_input_bytes
-    {
-        let current = options
-            .budget
-            .max_physical_bytes
-            .unwrap_or(Budget::for_level(options.level).max_physical_bytes);
-        options.budget.max_physical_bytes = Some(current.min(cap));
-    }
+    let options = probe_options(&cli)?;
     if cli.jsonl {
         return run_jsonl(&cli, &options);
     }
@@ -465,7 +456,7 @@ fn run(cli: Cli) -> deckprobe_core::Result<u8> {
         .ok_or_else(|| DeckProbeError::InvalidRequest("missing input file".to_owned()))?;
     let source: std::sync::Arc<dyn ProbeSource> = if input.as_os_str() == "-" {
         let name = cli.stdin_name.as_deref().unwrap_or("stdin");
-        let bytes = read_stdin_document(&options)?;
+        let bytes = read_stdin_document(&options, cli.max_input_bytes)?;
         std::sync::Arc::new(MemorySource::with_kind(name, "stdin", bytes))
     } else {
         if cli.stdin_name.is_some() {
@@ -562,14 +553,21 @@ fn parse_key_values(
     Ok(output)
 }
 
-fn read_stdin_document(options: &ProbeOptions) -> deckprobe_core::Result<Vec<u8>> {
-    let mut budget = Budget::for_level(options.level);
-    options.budget.apply_to(&mut budget);
-    let limit = budget.max_physical_bytes;
+fn read_stdin_document(
+    options: &ProbeOptions,
+    cap: Option<u64>,
+) -> deckprobe_core::Result<Vec<u8>> {
+    let cap = cap.unwrap_or(u64::MAX);
+    let initial = options.buffer_limit(false).min(cap);
+    let mut input = std::io::stdin().lock();
     let mut bytes = Vec::new();
-    std::io::stdin()
-        .lock()
-        .take(limit.saturating_add(1))
+    input
+        .by_ref()
+        .take(initial.saturating_add(1).min(8))
+        .read_to_end(&mut bytes)?;
+    let limit = options.buffer_limit(bytes.starts_with(b"%PDF-")).min(cap);
+    input
+        .take(limit.saturating_add(1).saturating_sub(bytes.len() as u64))
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > limit {
         return Err(DeckProbeError::BudgetExceeded(format!(
@@ -693,11 +691,9 @@ fn jsonl_source(
             name,
             data_base64: Some(data),
         } => {
-            let mut budget = Budget::for_level(options.level);
-            options.budget.apply_to(&mut budget);
-            let limit = max_input_bytes
-                .unwrap_or(u64::MAX)
-                .min(budget.max_physical_bytes);
+            let limit = options
+                .buffer_limit(data.starts_with("JVBERi0"))
+                .min(max_input_bytes.unwrap_or(u64::MAX));
             if data.len() as u64 > limit.saturating_add(2).saturating_div(3).saturating_mul(4) {
                 return Err(DeckProbeError::BudgetExceeded(
                     "JSONL input exceeds size limit".into(),
@@ -708,13 +704,11 @@ fn jsonl_source(
                 .map_err(|error| {
                     DeckProbeError::InvalidRequest(format!("invalid JSONL base64 payload: {error}"))
                 })?;
-            let mut budget = Budget::for_level(options.level);
-            options.budget.apply_to(&mut budget);
             if bytes.len() as u64 > limit {
                 return Err(DeckProbeError::BudgetExceeded(format!(
                     "JSONL byte payload size {} exceeds physical read budget {}",
                     bytes.len(),
-                    budget.max_physical_bytes
+                    limit
                 )));
             }
             Ok(std::sync::Arc::new(MemorySource::with_kind(

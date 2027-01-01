@@ -4,6 +4,8 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+- Reserve the remaining bytes of a full PDF automatically on default metadata plans, up to 128 MiB and 900 ms with a shared budget. Explicit limits take precedence.
+
 - Report recognized Office owner records as `OFFICE_LOCK_FILE` (exit 3) without exposing owner data. A `~$` prefix alone never blocks a valid document.
 - Return unknown for incomplete PDF page trees. Recover inline xref subsections and large padding after the PDF end marker in safe repair mode.
 

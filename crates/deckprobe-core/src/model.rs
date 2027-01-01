@@ -198,6 +198,21 @@ impl Default for ProbeOptions {
     }
 }
 
+/// Maximum automatic physical read for a metadata plan requiring the full source.
+pub const AUTO_READ_LIMIT: u64 = 128 * 1024 * 1024;
+
+impl ProbeOptions {
+    /// Transport guard before target planning. Engine reads remain separately bounded.
+    pub fn buffer_limit(&self, pdf_candidate: bool) -> u64 {
+        self.budget
+            .max_physical_bytes
+            .unwrap_or_else(|| match self.level {
+                ProbeLevel::Metadata if pdf_candidate => AUTO_READ_LIMIT,
+                _ => Budget::for_level(self.level).max_physical_bytes,
+            })
+    }
+}
+
 impl Budget {
     pub fn for_level(level: ProbeLevel) -> Self {
         match level {

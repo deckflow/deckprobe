@@ -690,7 +690,7 @@ The level profile supplies defaults, and these options override individual limit
 
 A budget violation exits with status `4`. The successfully consumed cost is reported under `execution.actual_cost` when a report can be produced.
 
-The built-in defaults are designed for a fast CLI response: 500 ms at `header`, 500 ms at `metadata`, and 5 seconds only for an explicitly selected `deep` probe. Header allows up to 4 MiB of physical and expanded data and 4,096 archive entries so realistic iWork central directories and `Document.iwa` can be validated. These are cooperative hard bounds on DeckProbe I/O and parsing checkpoints; callers that need a process-level deadline should still enforce one around the CLI.
+Metadata starts at 16 MiB and 500 ms. A plan requiring a full PDF can grow to the required size up to 128 MiB and 900 ms total. Explicit limits take precedence. See [progressive probing](PROBE-DESIGN.md) for the reservation rule and `BUDGET_EXPANDED` diagnostic. Header uses 500 ms and deep allows 5 seconds. Header allows up to 4 MiB of physical and expanded data and 4,096 archive entries so realistic iWork central directories and `Document.iwa` can be validated. These are cooperative hard bounds on DeckProbe I/O and parsing checkpoints; callers that need a process-level deadline should still enforce one around the CLI.
 
 ## Discovery commands
 

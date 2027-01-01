@@ -231,6 +231,44 @@ impl ProbeContext {
         Ok(bytes)
     }
 
+    /// Reserve only the uncached suffix. The clock, counters and explicit
+    /// overrides survive the transition from identification to execution.
+    pub fn reserve_full_input(
+        &mut self,
+        options: &crate::ProbeOptions,
+    ) -> Result<Option<crate::Diagnostic>> {
+        self.check_time()?;
+        let read = self.cost_snapshot(false).physical_bytes_read;
+        let needed = read.saturating_add(self.file_size().saturating_sub(self.prefix.len() as u64));
+        let initial = self.budget.max_physical_bytes;
+        if options.level != crate::ProbeLevel::Metadata
+            || options.budget.max_physical_bytes.is_some()
+            || needed <= initial
+        {
+            return Ok(None);
+        }
+        if needed > crate::AUTO_READ_LIMIT {
+            return Err(DeckProbeError::BudgetExceeded(format!(
+                "full input requires {needed} physical bytes, automatic metadata ceiling is {}",
+                crate::AUTO_READ_LIMIT
+            )));
+        }
+        self.budget.max_physical_bytes = needed;
+        if options.budget.timeout_ms.is_none() {
+            // Reserve 1 ms per additional 128 KiB, capped at 900 ms total.
+            let extra = (needed - initial).div_ceil(128 * 1024).min(400);
+            self.budget.timeout += std::time::Duration::from_millis(extra);
+        }
+        Ok(Some(crate::Diagnostic {
+            code: "BUDGET_EXPANDED".into(),
+            level: "info".into(),
+            message: format!(
+                "selected path needs full input, physical limit {initial} -> {needed} bytes including {read} already read, total timeout {} ms",
+                self.budget.timeout.as_millis()
+            ),
+        }))
+    }
+
     pub fn read_all(&mut self) -> Result<Vec<u8>> {
         self.read_prefix(self.file_size() as usize)
     }

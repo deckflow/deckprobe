@@ -291,6 +291,10 @@ impl FormatDriver for PdfDriver {
         ])
     }
 
+    fn requires_full_input(&self, plan: &ExecutionPlan) -> bool {
+        plan.paths.iter().any(|path| path != "pdf.header")
+    }
+
     fn validate_options(&self, request: &ProbeRequest) -> Result<()> {
         for (key, value) in &request.format_options {
             match key.as_str() {
@@ -317,7 +321,7 @@ impl FormatDriver for PdfDriver {
         request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
-        let needs_document = plan.paths.iter().any(|path| path != "pdf.header");
+        let needs_document = self.requires_full_input(plan);
         let session = needs_document
             .then(|| PdfSession::open(context, request))
             .transpose()?;

@@ -25,6 +25,10 @@ These are tuned for a fast CLI response, not for the largest file you own.
 deckprobe -l d -T 30000 -x 500000000 -t @all huge.pptx
 ```
 
+## Progressive probing
+
+Start with the smallest query and prefer reliable evidence. Select document, content or object scope, share optional fields with `-o`, and let the engine adapt to the remaining budget. The default metadata budget starts at 16 MiB and 500 ms. Whole-PDF plans may grow to 128 MiB and 900 ms. Inspect `BUDGET_EXPANDED` and `execution.actual_cost`. Avoid a speculative retry with higher limits. Explicit caps take precedence.
+
 ## Diagnosing exit 4
 
 Exit `4` covers both `MALFORMED_INPUT` and `BUDGET_EXCEEDED` — read `error.code` to tell them apart.

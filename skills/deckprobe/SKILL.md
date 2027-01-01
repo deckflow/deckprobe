@@ -123,7 +123,7 @@ deckprobe schema --pretty                  # the authoritative report JSON Schem
 | Level | Use it for |
 | --- | --- |
 | `header` | Identity and container properties. ~500 ms budget |
-| `metadata` | **Default.** Bounded metadata and common structural counts. ~500 ms |
+| `metadata` | **Default.** 500 ms initially. Whole-PDF paths may grow to 128 MiB and 900 ms. |
 | `deep` | Higher-cost paths. ~5 s — only when a target's `min_level` says `deep` |
 
 `-c` / `--confidence` filters eligible paths: `low` < `medium` < `high` (default) < `exact`. Lower it

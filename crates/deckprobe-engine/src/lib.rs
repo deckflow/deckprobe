@@ -90,6 +90,11 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
     let paths = driver.paths(&request)?;
     let mut plan = plan_paths(&request, &paths)?;
 
+    let budget_notice = if !options.plan_only && driver.requires_full_input(&plan) {
+        context.reserve_full_input(&options)?
+    } else {
+        None
+    };
     let evidence = if options.plan_only {
         Vec::new()
     } else {
@@ -110,6 +115,7 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
         &driver.explicit_targets(),
     );
     diagnostics.extend(extension_notice);
+    diagnostics.extend(budget_notice);
     let status = if !options.plan_only && !unresolved_targets.is_empty() {
         "partial"
     } else {
