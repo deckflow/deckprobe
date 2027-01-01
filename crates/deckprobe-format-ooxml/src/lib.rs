@@ -214,6 +214,7 @@ fn has_entry_suffix<R: Read + Seek>(archive: &mut ZipArchive<R>, suffix: &str) -
 pub struct OoxmlSession<R: Read + Seek> {
     archive: ZipArchive<R>,
     entry_names: Vec<String>,
+    properties: HashMap<String, std::sync::Arc<BTreeMap<String, String>>>,
     text_cache: HashMap<String, String>,
     content_types_cache: Option<PartContentTypes>,
     security_cache: Option<OoxmlSecurityInventory>,
@@ -251,6 +252,7 @@ impl OoxmlSession<deckprobe_core::BudgetedReader<deckprobe_core::BoxedProbeReade
         Ok(Self {
             archive,
             entry_names,
+            properties: HashMap::new(),
             text_cache: HashMap::new(),
             content_types_cache: None,
             security_cache: None,
@@ -316,6 +318,21 @@ impl<R: Read + Seek> OoxmlSession<R> {
             )));
         }
         context.check_time()
+    }
+
+    pub fn properties(
+        &mut self,
+        context: &ProbeContext,
+        name: &str,
+    ) -> Result<std::sync::Arc<BTreeMap<String, String>>> {
+        if !self.properties.contains_key(name) {
+            let map = self
+                .read_text(context, name)?
+                .map(|xml| element_text_map(&xml))
+                .unwrap_or_default();
+            self.properties.insert(name.into(), map.into());
+        }
+        Ok(self.properties[name].clone())
     }
 
     pub fn read_text(&mut self, context: &ProbeContext, name: &str) -> Result<Option<String>> {
@@ -811,6 +828,13 @@ pub fn office_target_specs() -> Vec<TargetSpec> {
     use deckprobe_core::ProbeLevel::{Header, Metadata};
     vec![
         TargetSpec::new(
+            "office.editing_minutes",
+            "Saved total editing time in minutes",
+            "u64|null",
+            Office,
+            Metadata,
+        ),
+        TargetSpec::new(
             "office.document_kind",
             "Office family: word/excel/powerpoint",
             "string",
@@ -860,7 +884,11 @@ pub fn core_properties_targets() -> &'static [&'static str] {
 }
 
 pub fn app_properties_targets() -> &'static [&'static str] {
-    &["document.application", "document.application_version"]
+    &[
+        "document.application",
+        "document.application_version",
+        "office.editing_minutes",
+    ]
 }
 
 pub fn inventory_targets() -> &'static [&'static str] {
@@ -900,10 +928,7 @@ pub fn run_common_path<R: Read + Seek>(
     match path_id {
         "ooxml.identity" => Ok(identity_path_evidence(context, profile)),
         "ooxml.core_properties" => {
-            let properties = session
-                .read_text(context, "docProps/core.xml")?
-                .map(|xml| element_text_map(&xml))
-                .unwrap_or_default();
+            let properties = session.properties(context, "docProps/core.xml")?;
             let mappings = [
                 ("document.title", "title"),
                 ("document.subject", "subject"),
@@ -926,11 +951,25 @@ pub fn run_common_path<R: Read + Seek>(
                 .collect())
         }
         "ooxml.app_properties" => {
-            let properties = session
-                .read_text(context, "docProps/app.xml")?
-                .map(|xml| element_text_map(&xml))
-                .unwrap_or_default();
+            let properties = session.properties(context, "docProps/app.xml")?;
             Ok(vec![
+                match properties
+                    .get("totaltime")
+                    .and_then(|v| v.parse::<u64>().ok())
+                {
+                    Some(v) => Evidence::resolved(
+                        "office.editing_minutes",
+                        v,
+                        Confidence::High,
+                        path_id,
+                        "docProps/app.xml",
+                    ),
+                    None => Evidence::unresolved(
+                        "office.editing_minutes",
+                        deckprobe_core::TargetStatus::Unknown,
+                        path_id,
+                    ),
+                },
                 property_evidence(
                     "document.application",
                     properties.get("application"),

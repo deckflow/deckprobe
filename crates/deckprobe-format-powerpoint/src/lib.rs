@@ -10,7 +10,7 @@ use deckprobe_core::{
 };
 use deckprobe_format_ooxml::{
     OoxmlSession, app_properties_targets, common_path_targets, core_properties_targets,
-    count_unique_parts, deep_security_targets, element_text_map, elements_at_path_with_attributes,
+    count_unique_parts, deep_security_targets, elements_at_path_with_attributes,
     first_element_attributes, identity_path_evidence, inventory_targets, office_target_specs,
     package_security_targets, readability_security_targets, run_common_path,
 };
@@ -532,9 +532,7 @@ impl FormatDriver for PowerPointDriver {
                     let properties = session
                         .as_mut()
                         .expect("package session")
-                        .read_text(context, "docProps/app.xml")?
-                        .map(|xml| element_text_map(&xml))
-                        .unwrap_or_default();
+                        .properties(context, "docProps/app.xml")?;
                     match properties
                         .get("slides")
                         .and_then(|value| value.parse::<u64>().ok())

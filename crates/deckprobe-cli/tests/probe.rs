@@ -74,3 +74,12 @@ fn shared_plan() {
     );
     assert_eq!(d["execution"]["estimated_cost"], 12);
 }
+#[test]
+fn editing_time_shares_app_properties() {
+    let d = probe(&["-t", "application,editing_minutes"], 0);
+    assert_eq!(d["results"]["office.editing_minutes"]["value"], 27);
+    assert_eq!(
+        d["execution"]["paths"],
+        serde_json::json!(["ooxml.app_properties"])
+    );
+}

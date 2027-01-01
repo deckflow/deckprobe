@@ -9,9 +9,9 @@ use deckprobe_core::{
 };
 use deckprobe_format_ooxml::{
     OoxmlSession, app_properties_targets, common_path_targets, core_properties_targets,
-    count_start_elements, count_unique_parts, deep_security_targets, element_text_map,
-    identity_path_evidence, inventory_targets, office_target_specs, package_security_targets,
-    readability_security_targets, run_common_path,
+    count_start_elements, count_unique_parts, deep_security_targets, identity_path_evidence,
+    inventory_targets, office_target_specs, package_security_targets, readability_security_targets,
+    run_common_path,
 };
 use quick_xml::{Reader, events::Event};
 use serde_json::json;
@@ -402,9 +402,7 @@ impl FormatDriver for WordDriver {
                     let properties = session
                         .as_mut()
                         .expect("package session")
-                        .read_text(context, "docProps/app.xml")?
-                        .map(|xml| element_text_map(&xml))
-                        .unwrap_or_default();
+                        .properties(context, "docProps/app.xml")?;
                     let wants_document_fallback = Self::stats_path(request) == "auto"
                         && request.level >= ProbeLevel::Deep
                         && [
