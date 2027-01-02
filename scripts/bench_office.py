@@ -6,6 +6,7 @@ Only run on trusted local files. The paths and raw evidence stay in memory.
 """
 import json
 import math
+import os
 import statistics
 import subprocess
 import sys
@@ -14,8 +15,9 @@ COUNTS = {"ppt": "slide_count", "doc": "page_count", "xls": "sheet_count"}
 EXTRA = {
     "pptx": [["--slides", "1"], ["--slides", "1", "-t", "slide_objects"],
              ["-t", "chart_part_count"]],
-    "docx": [["-l", "deep", "-t", "table_count"]],
-    "xlsx": [["-t", "sheet_names"]],
+    "docx": [["-l", "deep", "-t", "table_count"],
+             ["-l", "deep", "-c", "medium", "-O", "word.statistics_path=document-xml", "-t", "word_count,table_count"]],
+    "xlsx": [["-t", "sheet_names"], ["-O", "excel.workbook_path=xml", "-t", "sheet_count"]],
 }
 
 
@@ -41,7 +43,13 @@ def benchmark(binaries, files, args):
     timings = [[] for _ in binaries]
     reference = None
     expanded = [0] * len(binaries)
-    for order in (range(len(binaries)), reversed(range(len(binaries)))):
+    passes = int(os.environ.get("OFFICE_BENCH_PAIRS", "2"))
+    if passes < 1:
+        raise ValueError("OFFICE_BENCH_PAIRS must be positive")
+    for step in range(passes * 2):
+        order = range(len(binaries))
+        if step % 2:
+            order = reversed(order)
         for i in order:
             values, elapsed, expanded[i] = run(binaries[i], args, data, len(files))
             if reference is None:
@@ -63,6 +71,8 @@ def main():
         if not files:
             continue
         tasks = [["-t", COUNTS[profile[:3]]], ["-t", "@summary"]]
+        if profile == "xls":
+            tasks.append(["-t", "binary_workbook"])
         if profile in EXTRA:
             tasks += [["-l", "deep", "-t", "signature_count"], *EXTRA[profile]]
         for args in tasks:

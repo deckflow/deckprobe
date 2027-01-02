@@ -231,7 +231,12 @@ impl<'b> Meter<'b> {
     }
 
     /// Accounts for an opening tag; `empty` tags close at once.
-    fn open(&mut self, start: &BytesStart<'_>, empty: bool) -> std::result::Result<(), TreeError> {
+    fn open(
+        &mut self,
+        start: &BytesStart<'_>,
+        empty: bool,
+        skipped: Option<&NsReader<&[u8]>>,
+    ) -> std::result::Result<(), TreeError> {
         let mut attributes = 0;
         let mut declarations = 0;
         for attribute in start.attributes().with_checks(false) {
@@ -240,7 +245,19 @@ impl<'b> Meter<'b> {
             let key = attribute.key.as_ref();
             if key == b"xmlns" || key.starts_with(b"xmlns:") {
                 declarations += 1;
+            } else if let Some(reader) = skipped
+                && attribute.value.contains(&b'&')
+            {
+                // Retained nodes decode their attributes in element().
+                attribute
+                    .decode_and_unescape_value(reader.decoder())
+                    .map_err(|e| TreeError::Malformed(e.to_string()))?;
             }
+        }
+        if skipped.is_some() && attributes - declarations > MAX_ATTRIBUTES {
+            return Err(TreeError::TooLarge(format!(
+                "an element has more than {MAX_ATTRIBUTES} attributes"
+            )));
         }
         self.charge(attributes)?;
         if self.in_scope + declarations > MAX_NAMESPACE_BINDINGS {
@@ -293,7 +310,10 @@ pub fn parse_projected(
         let empty = matches!(event, Event::Empty(_));
         match event {
             Event::Start(start) | Event::Empty(start) => {
-                meter.open(&start, empty)?;
+                let discard = skipped > 0
+                    || (!stack.is_empty()
+                        && !retain(&stack, namespace, start.local_name().as_ref()));
+                meter.open(&start, empty, discard.then_some(&reader))?;
                 elements += 1;
                 if elements > MAX_ELEMENTS {
                     return Err(TreeError::TooLarge(format!(
@@ -305,11 +325,7 @@ pub fn parse_projected(
                         "the part nests XML elements deeper than {MAX_ELEMENT_DEPTH} levels"
                     )));
                 }
-                if skipped > 0
-                    || (!stack.is_empty()
-                        && !retain(&stack, namespace, start.local_name().as_ref()))
-                {
-                    validate_skipped(&reader, &start)?;
+                if discard {
                     if !empty {
                         skipped += 1;
                     }
@@ -364,31 +380,6 @@ pub fn parse_projected(
         return Err(TreeError::Malformed("unclosed element".to_owned()));
     }
     root.ok_or_else(|| TreeError::Malformed("no document element".to_owned()))
-}
-
-fn validate_skipped(
-    reader: &NsReader<&[u8]>,
-    start: &BytesStart<'_>,
-) -> std::result::Result<(), TreeError> {
-    let mut count = 0;
-    for attr in start.attributes().with_checks(false) {
-        let attr = attr.map_err(|e| TreeError::Malformed(e.to_string()))?;
-        let key = attr.key.as_ref();
-        if key == b"xmlns" || key.starts_with(b"xmlns:") {
-            continue;
-        }
-        count += 1;
-        if count > MAX_ATTRIBUTES {
-            return Err(TreeError::TooLarge(format!(
-                "an element has more than {MAX_ATTRIBUTES} attributes"
-            )));
-        }
-        if attr.value.contains(&b'&') {
-            attr.decode_and_unescape_value(reader.decoder())
-                .map_err(|e| TreeError::Malformed(e.to_string()))?;
-        }
-    }
-    Ok(())
 }
 
 fn resolve_reference(
@@ -470,7 +461,7 @@ fn extract_into(
         let empty = matches!(event, Event::Empty(_));
         match event {
             Event::Start(start) | Event::Empty(start) => {
-                meter.open(&start, empty)?;
+                meter.open(&start, empty, None)?;
                 let name = start.local_name();
                 let name = String::from_utf8_lossy(name.as_ref());
                 if !stack.is_empty() || (fallbacks == 0 && select(namespace, &name)) {

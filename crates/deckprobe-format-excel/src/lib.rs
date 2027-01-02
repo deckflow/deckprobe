@@ -440,38 +440,39 @@ impl FormatDriver for ExcelDriver {
                     ));
                 }
                 "excel.asset_inventory" => {
-                    let image_count = session
-                        .as_mut()
-                        .expect("package session")
-                        .unique_image_asset_part_count(context, "xl/media/")?;
-                    let names = session.as_ref().expect("package session").entry_names();
-                    output.extend([
-                        Evidence::resolved(
-                            "excel.chart_part_count",
-                            json!(count_unique_parts(names, "xl/charts/chart", ".xml")),
+                    let package = session.as_mut().expect("package session");
+                    for target in request.targets.iter().chain(&plan.piggyback_targets) {
+                        let (count, source) = match target.as_str() {
+                            "excel.chart_part_count" => (
+                                count_unique_parts(
+                                    package.entry_names(),
+                                    "xl/charts/chart",
+                                    ".xml",
+                                ),
+                                "unique Excel chart XML parts",
+                            ),
+                            "excel.pivot_table_part_count" => (
+                                count_unique_parts(
+                                    package.entry_names(),
+                                    "xl/pivotTables/pivotTable",
+                                    ".xml",
+                                ),
+                                "unique Excel pivot-table definition parts",
+                            ),
+                            "excel.unique_image_asset_count" => (
+                                package.unique_image_asset_part_count(context, "xl/media/")?,
+                                "unique image asset parts under xl/media/",
+                            ),
+                            _ => continue,
+                        };
+                        output.push(Evidence::resolved(
+                            target,
+                            json!(count),
                             Confidence::Exact,
                             path,
-                            "unique Excel chart XML parts",
-                        ),
-                        Evidence::resolved(
-                            "excel.pivot_table_part_count",
-                            json!(count_unique_parts(
-                                names,
-                                "xl/pivotTables/pivotTable",
-                                ".xml"
-                            )),
-                            Confidence::Exact,
-                            path,
-                            "unique Excel pivot-table definition parts",
-                        ),
-                        Evidence::resolved(
-                            "excel.unique_image_asset_count",
-                            json!(image_count),
-                            Confidence::Exact,
-                            path,
-                            "unique image asset parts under xl/media/",
-                        ),
-                    ]);
+                            source,
+                        ));
+                    }
                 }
                 "excel.worksheet_inventory" => {
                     let count = session

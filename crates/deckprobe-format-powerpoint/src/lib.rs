@@ -523,15 +523,36 @@ impl FormatDriver for PowerPointDriver {
                     }
                 }
                 "powerpoint.asset_inventory" => {
+                    const SMARTART_TYPE: &str =
+                        "application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml";
                     let package = session.as_mut().expect("package session");
                     for target in request.targets.iter().chain(&plan.piggyback_targets) {
-                        let (count,source)=match target.as_str(){
-                            "powerpoint.smartart_data_part_count"=>(package.unique_content_type_part_count(context,"application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml")?,"declared and present unique SmartArt data parts"),
-                            "powerpoint.chart_part_count"=>(count_unique_parts(package.entry_names(),"ppt/charts/chart",".xml"),"unique PowerPoint chart XML parts"),
-                            "powerpoint.unique_image_asset_count"=>(package.unique_image_asset_part_count(context,"ppt/media/")?,"unique image asset parts under ppt/media/"),
-                            "powerpoint.unique_media_asset_count"=>(package.unique_media_asset_part_count(context,"ppt/media/")?,"unique audio/video asset parts under ppt/media/"),
-                            "powerpoint.comment_part_count"=>(count_unique_parts(package.entry_names(),"ppt/comments/",".xml"),"unique PowerPoint comment XML parts"),
-                            _=>continue,
+                        let (count, source) = match target.as_str() {
+                            "powerpoint.smartart_data_part_count" => (
+                                package.unique_content_type_part_count(context, SMARTART_TYPE)?,
+                                "declared and present unique SmartArt data parts",
+                            ),
+                            "powerpoint.chart_part_count" => (
+                                count_unique_parts(
+                                    package.entry_names(),
+                                    "ppt/charts/chart",
+                                    ".xml",
+                                ),
+                                "unique PowerPoint chart XML parts",
+                            ),
+                            "powerpoint.unique_image_asset_count" => (
+                                package.unique_image_asset_part_count(context, "ppt/media/")?,
+                                "unique image asset parts under ppt/media/",
+                            ),
+                            "powerpoint.unique_media_asset_count" => (
+                                package.unique_media_asset_part_count(context, "ppt/media/")?,
+                                "unique audio/video asset parts under ppt/media/",
+                            ),
+                            "powerpoint.comment_part_count" => (
+                                count_unique_parts(package.entry_names(), "ppt/comments/", ".xml"),
+                                "unique PowerPoint comment XML parts",
+                            ),
+                            _ => continue,
                         };
                         output.push(Evidence::resolved(
                             target,

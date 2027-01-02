@@ -770,3 +770,44 @@ fn binary_workbook_does_not_require_a_cell_parser() {
     );
     assert!(report.execution.piggyback_targets.is_empty());
 }
+
+#[test]
+fn missing_saved_word_statistics_share_the_structural_fallback() {
+    let main = "word/document.xml";
+    let types = manifest(&[(
+        main,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+    )]);
+    let doc = zip(&[
+        (TYPES, types.as_bytes()),
+        (
+            main,
+            b"<document><body><p><r><t>two words</t></r></p><tbl/></body></document>",
+        ),
+    ]);
+    let report = probe_bytes(
+        "sample.docx",
+        doc,
+        ProbeOptions {
+            level: ProbeLevel::Deep,
+            targets: [
+                "paragraph_count",
+                "word_count",
+                "character_count",
+                "table_count",
+            ]
+            .map(String::from)
+            .to_vec(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    for (target, n) in [
+        ("word.word_count", 2),
+        ("word.character_count", 8),
+        ("word.paragraph_count", 1),
+        ("word.table_count", 1),
+    ] {
+        assert_eq!(report.results[target].value, Some(json!(n)), "{target}");
+    }
+}

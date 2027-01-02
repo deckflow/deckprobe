@@ -352,22 +352,28 @@ impl FormatDriver for WordDriver {
             .validate_profile(context, &self.profile)?;
         // Metadata fallbacks, forced text statistics and structure may
         // share one body. Avoid decoding text for structure-only plans.
+        // A paragraph fallback can open the body even when a word
+        // estimate alone would not meet the requested confidence.
         let text = plan
             .paths
             .iter()
             .any(|p| p == "word.document_text_statistics")
-            || (request.level >= ProbeLevel::Deep
-                && Self::stats_path(request) == "auto"
-                && ["word.word_count", "word.character_count"].iter().any(|t| {
-                    request.targets.contains(*t)
-                        && request.minimum_confidence_for(t) <= Confidence::Medium
-                }));
+            || (Self::stats_path(request) == "auto"
+                && request.level >= ProbeLevel::Deep
+                && (request.targets.contains("word.word_count")
+                    || request.targets.contains("word.character_count")));
         let mut cached = None;
-        let mut body=|session:&mut deckprobe_format_ooxml::PackageSession| -> Result<DocumentTextStatistics>{
-            if let Some(stats)=cached{return Ok(stats);}
-            let xml=session.read_shared(context,"word/document.xml")?.ok_or_else(||DeckProbeError::MalformedInput("missing word/document.xml".into()))?;
-            let stats=document_text_statistics(&xml,text,||context.check_time())?;
-            cached=Some(stats);
+        let mut body = |session: &mut deckprobe_format_ooxml::PackageSession| {
+            if let Some(stats) = cached {
+                return Ok::<_, DeckProbeError>(stats);
+            }
+            let xml = session
+                .read_shared(context, "word/document.xml")?
+                .ok_or_else(|| {
+                    DeckProbeError::MalformedInput("missing word/document.xml".into())
+                })?;
+            let stats = document_text_statistics(&xml, text, || context.check_time())?;
+            cached = Some(stats);
             Ok(stats)
         };
         let mut output = Vec::new();
@@ -411,31 +417,27 @@ impl FormatDriver for WordDriver {
                     "detected OOXML profile",
                 )),
                 "word.asset_inventory" => {
-                    let image_count = session
-                        .as_mut()
-                        .expect("package session")
-                        .unique_image_asset_part_count(context, "word/media/")?;
-                    let comment_count = count_unique_parts(
-                        session.as_ref().expect("package session").entry_names(),
-                        "word/comments",
-                        ".xml",
-                    );
-                    output.extend([
-                        Evidence::resolved(
-                            "word.unique_image_asset_count",
-                            json!(image_count),
+                    let package = session.as_mut().expect("package session");
+                    for target in request.targets.iter().chain(&plan.piggyback_targets) {
+                        let (count, source) = match target.as_str() {
+                            "word.unique_image_asset_count" => (
+                                package.unique_image_asset_part_count(context, "word/media/")?,
+                                "unique image asset parts under word/media/",
+                            ),
+                            "word.comment_part_count" => (
+                                count_unique_parts(package.entry_names(), "word/comments", ".xml"),
+                                "unique Word comment-related XML parts",
+                            ),
+                            _ => continue,
+                        };
+                        output.push(Evidence::resolved(
+                            target,
+                            json!(count),
                             Confidence::Exact,
                             path,
-                            "unique image asset parts under word/media/",
-                        ),
-                        Evidence::resolved(
-                            "word.comment_part_count",
-                            json!(comment_count),
-                            Confidence::Exact,
-                            path,
-                            "unique Word comment-related XML parts",
-                        ),
-                    ]);
+                            source,
+                        ));
+                    }
                 }
                 "word.app_statistics" => {
                     let properties = session
@@ -470,10 +472,10 @@ impl FormatDriver for WordDriver {
                             text_statistics
                                 .as_ref()
                                 .and_then(|statistics| match target {
-                                    "word.word_count" => {
+                                    "word.word_count" if text => {
                                         Some((statistics.word_count, Confidence::Medium))
                                     }
-                                    "word.character_count" => {
+                                    "word.character_count" if text => {
                                         Some((statistics.character_count, Confidence::Medium))
                                     }
                                     "word.paragraph_count" => {

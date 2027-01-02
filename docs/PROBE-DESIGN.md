@@ -26,3 +26,15 @@ Opening and counting are independent. A successful open can establish access eve
 ## PDF cross-references
 
 `pdf.xref_type` describes the active revision. A hybrid table requires a supplementary stream at the declared offset. If the primary parser consumed that link while following earlier revisions, inspect the current trailer within the last 64 KiB of the cached section. Unverifiable structures stay unknown. Strings in page contents and older revisions do not establish the current format.
+
+## Office query cost and reuse
+
+Resolve exact ZIP names first and build the case-insensitive lookup only on demand. A signature count can use part names and content types. A request for active content risk still needs the relationship scan. Keep these costs separate even when the fields share a reader.
+
+PowerPoint counts can project the presentation XML without constructing a full tree. Slide summaries can skip styling and text details. Word shares a body scan when requested statistics lack saved values. A structural scan alone cannot establish a zero word count. Excel reads the requested workbook attributes together. For binary Excel files, a verified workbook stream can establish identity. Legacy document statistics can still require parsing the document.
+
+### Comparing release builds
+
+Run `python3 scripts/bench_office.py BASE CANDIDATE < LOCAL_MANIFEST.json` on trusted files. The local JSON object maps each of `pptx`, `xlsx`, `docx`, `ppt`, `xls` and `doc` to a list of paths. Keep the manifest private. Set `OFFICE_BENCH_PAIRS=4` for four rounds of ABBA ordering. Each binary probes each file eight times per query.
+
+The script rejects differences in status or result records. It reports the median, 95th percentile and sum of per-file median probe times, plus the expanded byte count from the last batch. Probe telemetry excludes CLI startup. Compare individual queries because the mix of requests determines the overall gain.
