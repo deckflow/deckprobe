@@ -8,7 +8,7 @@ use deckprobe_core::{
     PathDescriptor, ProbeContext, ProbeLevel, ProbeRequest, Result, TargetScope, TargetSpec,
     common_target_specs,
 };
-use deckprobe_format_ooxml::tree::{Node, Ns, TreeError, parse_tree};
+use deckprobe_format_ooxml::tree::{Node, Ns, TreeError, parse_projected};
 use deckprobe_format_ooxml::{
     OoxmlSession, app_properties_targets, common_path_targets, core_properties_targets,
     count_unique_parts, identity_path_evidence, inventory_targets, office_target_specs,
@@ -689,9 +689,27 @@ impl FormatDriver for PowerPointDriver {
                         })?;
                     // Only the canonical p:presentation/p:sldIdLst lists slides.
                     // Section lists (p14:sectionLst) reference the same IDs again.
-                    let root = parse_tree(&xml, &mut || {
-                        context.check_time().err().map(|e| e.to_string())
-                    })
+                    let mut count = 0usize;
+                    let root = parse_projected(
+                        &xml,
+                        &mut || context.check_time().err().map(|e| e.to_string()),
+                        |parents, ns, name| {
+                            if ns != Ns::P {
+                                return false;
+                            }
+                            match parents {
+                                [root] if name == b"sldIdLst" => {
+                                    root.child(Ns::P, "sldIdLst").is_none()
+                                }
+                                [_] if name == b"sldSz" => true,
+                                [_, list] if list.is(Ns::P, "sldIdLst") && name == b"sldId" => {
+                                    count += 1;
+                                    false
+                                }
+                                _ => false,
+                            }
+                        },
+                    )
                     .map_err(|e| match e {
                         TreeError::Budget(m) | TreeError::TooLarge(m) => {
                             DeckProbeError::BudgetExceeded(m)
@@ -703,12 +721,6 @@ impl FormatDriver for PowerPointDriver {
                             "expected presentation root".into(),
                         ));
                     }
-                    let count = root.child(Ns::P, "sldIdLst").map_or(0, |list| {
-                        list.children
-                            .iter()
-                            .filter(|n| n.is(Ns::P, "sldId"))
-                            .count()
-                    });
                     context.check_time()?;
                     if Self::slide_count_path(request) != "app-properties" {
                         output.push(Evidence::resolved(
