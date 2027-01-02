@@ -4,6 +4,8 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+## [2.10.0] - 2027-01-02
+
 - Validate PDF page references with both readers and derive cross-reference type from parsed structures. Skip unrelated object, form and page scans. Reuse verified access evidence for optional targets without starting an extra parser.
 - Separate PDF encryption, password requirements and verified page access. Add `pdf.page_tree_readable` and a bounded `pdf.compatibility` path shared by native and WASM builds.
 - Reserve the remaining bytes of a full PDF automatically on default metadata plans, up to 128 MiB and 900 ms with a shared budget. Explicit limits take precedence.

@@ -1,6 +1,6 @@
 {
   "name": "@deckprobe/sdk",
-  "version": "2.9.3",
+  "version": "2.10.0",
   "description": "Inspect PDF, Office and iWork documents locally with DeckProbe in Node.js, browsers and Web Workers. Includes WebAssembly and TypeScript types.",
   "type": "module",
   "license": "Apache-2.0",
@@ -63,13 +63,13 @@
     "test:slide-objects": "node ./scripts/slide-objects-smoke.mjs"
   },
   "optionalDependencies": {
-    "@deckflow/deckprobe-darwin-arm64": "2.9.3",
-    "@deckflow/deckprobe-darwin-x64": "2.9.3",
-    "@deckflow/deckprobe-linux-arm64-gnu": "2.9.3",
-    "@deckflow/deckprobe-linux-arm64-musl": "2.9.3",
-    "@deckflow/deckprobe-linux-x64-gnu": "2.9.3",
-    "@deckflow/deckprobe-linux-x64-musl": "2.9.3",
-    "@deckflow/deckprobe-win32-x64-msvc": "2.9.3"
+    "@deckflow/deckprobe-darwin-arm64": "2.10.0",
+    "@deckflow/deckprobe-darwin-x64": "2.10.0",
+    "@deckflow/deckprobe-linux-arm64-gnu": "2.10.0",
+    "@deckflow/deckprobe-linux-arm64-musl": "2.10.0",
+    "@deckflow/deckprobe-linux-x64-gnu": "2.10.0",
+    "@deckflow/deckprobe-linux-x64-musl": "2.10.0",
+    "@deckflow/deckprobe-win32-x64-msvc": "2.10.0"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
