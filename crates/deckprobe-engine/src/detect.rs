@@ -49,9 +49,8 @@ fn is_office_owner_record(context: &mut ProbeContext, head: &[u8]) -> Result<boo
         return Ok(false);
     }
     let end = field + 2 + wide_len * 2;
-    let units = bytes[field + 2..end]
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]));
+    let (pairs, _) = bytes[field + 2..end].as_chunks::<2>();
+    let units = pairs.iter().copied().map(u16::from_le_bytes);
     if narrow.is_ascii() {
         return Ok(units.eq(narrow.iter().copied().map(u16::from)));
     }
