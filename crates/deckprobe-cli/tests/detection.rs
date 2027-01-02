@@ -309,6 +309,51 @@ fn invalid_or_ambiguous_evidence_is_never_rescued_by_a_suffix() {
 }
 
 #[test]
+fn harmless_manifest_irregularities_keep_the_document_readable() {
+    let image =
+        |extension: &str| format!(r#"<Default Extension="{extension}" ContentType="image/jpeg"/>"#);
+    let types = manifest(&[(PPT, PRESENTATION)]);
+    let with = |extra: &str| types.replace("</Types>", &format!("{extra}</Types>"));
+    let parameters = format!("{PRESENTATION}; charset=utf-8");
+    for xml in [
+        with(&(image("jpg") + &image("JPG"))),
+        with(&image("jpg").replace("image/jpeg", "image/png")).replace("<Types", "<!-- --><Types"),
+        with(&(image("jpg") + &image("jpg").replace("image/jpeg", "image/pjpeg"))),
+        manifest(&[(PPT, PRESENTATION), ("PPT/Presentation.xml", PRESENTATION)]),
+        manifest(&[(PPT, &parameters)]),
+        with(r#"<Default Extension="bin"/>"#),
+        with("stray text"),
+        with(r#"<x:note xmlns:x="urn:example"><x:item>1</x:item></x:note>"#),
+        format!("<!DOCTYPE Types>{types}"),
+    ] {
+        let bytes = zip(&[(TYPES, xml.as_bytes()), (PPT, b"<presentation/>")]);
+        let report = probe_bytes("anonymous", bytes, header()).expect(&xml);
+        assert_eq!(report.driver.profile, "pptx", "{xml}");
+    }
+
+    let link = |target: &str| {
+        format!(
+            r#"<Relationship Id="a" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="{target}"/>"#
+        )
+    };
+    for links in [
+        link("PPT/Presentation.xml"),
+        link(r"ppt\presentation.xml"),
+        link(PPT) + &link("/ppt/presentation.xml"),
+        link(PPT) + r#"<x:extra xmlns:x="urn:example"/>"#,
+    ] {
+        let rels = format!("<Relationships>{links}</Relationships>");
+        let bytes = zip(&[
+            (TYPES, types.as_bytes()),
+            (PPT, b"<presentation/>"),
+            ("_rels/.rels", rels.as_bytes()),
+        ]);
+        let report = probe_bytes("anonymous", bytes, header()).expect(&links);
+        assert_eq!(report.driver.profile, "pptx", "{links}");
+    }
+}
+
+#[test]
 fn detection_is_bounded_reused_and_precedes_planning() {
     let types = manifest(&[(PPT, PRESENTATION)]);
     let bytes = zip(&[(TYPES, types.as_bytes()), (PPT, b"<presentation/>")]);

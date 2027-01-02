@@ -884,4 +884,4 @@ JSON. See [Installing agent assets](#installing-agent-assets).
 
 ### PDF access
 
-Use `deckprobe -t encrypted,password_protected,page_tree_readable,page_count input.pdf` to distinguish encryption from a password requirement. Inspect `execution.paths` for [PDF compatibility reads](PROBE-DESIGN.md#pdf-access-evidence). Preserve missing values as unknown.
+Use `deckprobe -t encrypted,password_protected,page_tree_readable,page_count input.pdf` to distinguish encryption from a password requirement. See [how access is established](PROBE-DESIGN.md#pdf-access-evidence). Preserve missing values as unknown.

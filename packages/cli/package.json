@@ -1,6 +1,6 @@
 {
   "name": "deckprobe",
-  "version": "2.10.0",
+  "version": "2.10.1",
   "description": "Open-source CLI by DeckFlow. Inspect PDF, Office and iWork files locally for page counts, metadata and encryption flags. Get JSON without uploads.",
   "type": "module",
   "license": "Apache-2.0",
@@ -59,13 +59,13 @@
     "prepublishOnly": "npm run build && npm run test:public"
   },
   "optionalDependencies": {
-    "@deckflow/deckprobe-darwin-arm64": "2.10.0",
-    "@deckflow/deckprobe-darwin-x64": "2.10.0",
-    "@deckflow/deckprobe-linux-arm64-gnu": "2.10.0",
-    "@deckflow/deckprobe-linux-arm64-musl": "2.10.0",
-    "@deckflow/deckprobe-linux-x64-gnu": "2.10.0",
-    "@deckflow/deckprobe-linux-x64-musl": "2.10.0",
-    "@deckflow/deckprobe-win32-x64-msvc": "2.10.0"
+    "@deckflow/deckprobe-darwin-arm64": "2.10.1",
+    "@deckflow/deckprobe-darwin-x64": "2.10.1",
+    "@deckflow/deckprobe-linux-arm64-gnu": "2.10.1",
+    "@deckflow/deckprobe-linux-arm64-musl": "2.10.1",
+    "@deckflow/deckprobe-linux-x64-gnu": "2.10.1",
+    "@deckflow/deckprobe-linux-x64-musl": "2.10.1",
+    "@deckflow/deckprobe-win32-x64-msvc": "2.10.1"
   },
   "publishConfig": {
     "access": "public",

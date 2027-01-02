@@ -19,13 +19,17 @@ PowerPoint uses a different adaptation. When only a count is requested, the driv
 
 `security.encrypted` reports the trailer marker. `security.password_protected` reports whether opening requires a password. `pdf.page_tree_readable` reports whether a page traversal succeeded without supplied credentials. No field grants permissions to print, copy or modify the document.
 
-When the primary reader cannot answer a requested page or password question on an encrypted PDF, native and WASM builds can use the same [Hayro reader](https://docs.rs/hayro-syntax/0.6.0/hayro_syntax/struct.Pdf.html#method.new) through its ordinary open API. The `pdf.compatibility` path shares the input buffer. It runs at most once, on at most 16 MiB, subject to the object limit and a remaining time estimate of 8 ms plus 1 ms per started 128 KiB. The engine checks time again after parsing. Neither parser offers a preemptive time or memory limit.
+One reader answers all of these on native and WASM builds. It tries an empty password, which opens files that only restrict permissions. A confirmed password requirement leaves the page count unknown. An inconclusive read leaves unresolved fields unknown.
 
-Opening and counting are independent. A successful open can establish access even if the page tree is damaged. The fallback accepts only a positive page count matching both the root declaration and a traversal of typed, distinct nodes. A confirmed password requirement leaves the page count unknown. An inconclusive read leaves unresolved fields unknown. Compatibility evidence does not populate unrelated metadata or security scans.
+A page count comes from visiting every reachable node, without recursion. Each page tree node is expanded once, and a walk takes at most 500,000 steps. A missing node, a cycle or a shared branch leaves the count unknown. A repeated page, an empty slot or an untyped root is accepted only when the declared total agrees.
+
+The reader is a [patched copy of lopdf](../vendor/lopdf/DECKPROBE.md). While a file loads, it counts parsed values, cross-reference entries and the bytes it scans, copies and decodes, and checks the probe timeout between them. Work and memory are limited to a fixed allowance plus a share for each byte of the file. Nesting depth and the size of one decoded stream are bounded as well. A load that reaches a limit returns `BUDGET_EXCEEDED` and no partial evidence. Releasing a very large document can still take a moment after the timeout.
+
+The document may refer to an object that cannot be read, for example because it nests too deeply or its stream is damaged. It may hide what a security scan looks for. What the scan found stays valid. Negative answers, `security.signature_count` and `pdf.attachment_count` become unknown. Another object with the same number, such as an older revision, never takes its place. If the cross-reference data had to be repaired, or its supplementary stream is lost, any reference without an object counts as unreadable. In an intact table, a missing or deleted object does not exist. `pdf.object_count` is unknown if any listed object could not be read. An annotation count requires a verified page tree.
 
 ## PDF cross-references
 
-`pdf.xref_type` describes the active revision. A hybrid table requires a supplementary stream at the declared offset. If the primary parser consumed that link while following earlier revisions, inspect the current trailer within the last 64 KiB of the cached section. Unverifiable structures stay unknown. Strings in page contents and older revisions do not establish the current format.
+`pdf.xref_type` describes the active revision. A hybrid table requires a supplementary stream at the declared offset. A table that had to be rebuilt says nothing about the original, so the type stays unknown. Unverifiable structures stay unknown. Strings in page contents and older revisions do not establish the current format.
 
 ## Office query cost and reuse
 

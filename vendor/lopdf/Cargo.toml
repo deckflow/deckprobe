@@ -1,0 +1,38 @@
+# lopdf 0.48.0 from crates.io with the changes listed in DECKPROBE.md.
+# Optional features that DeckProbe does not use are left out on purpose:
+# loading has to stay on the thread that owns the meter.
+[package]
+name = "lopdf"
+version = "0.48.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/J-F-Liu/lopdf"
+description = "A Rust library for PDF document manipulation."
+publish = false
+
+[dependencies]
+aes = "0.9"
+bitflags = "2.13"
+brotli-decompressor = "5.0"
+cbc = "0.2"
+ecb = "0.2"
+encoding_rs = "0.8"
+flate2 = "1.1"
+indexmap = "2.14"
+itoa = "1.0"
+getrandom = "0.4"
+log = "0.4"
+md-5 = "0.11"
+nom = "8.0"
+rangemap = "1.7"
+sha2 = "0.11"
+stringprep = "0.1.5"
+thiserror = "2.0"
+weezl = "0.2"
+
+[lints.rust]
+unexpected_cfgs = "allow"
+
+# Its own root. Without this, a checkout inside another workspace fails.
+[workspace]

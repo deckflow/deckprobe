@@ -31,13 +31,8 @@ fn encryption_and_page_access_are_independent() {
             bytes.len() as u64
         );
         assert_eq!(
-            report
-                .execution
-                .paths
-                .iter()
-                .filter(|s| s.as_str() == "pdf.compatibility")
-                .count(),
-            1
+            report.execution.paths,
+            ["pdf.document_structure", "pdf.document_features"]
         );
         for (k, v) in [
             ("security.encrypted", true),
@@ -54,7 +49,7 @@ fn encryption_and_page_access_are_independent() {
 }
 
 #[test]
-fn encryption_flag_alone_needs_no_second_parser() {
+fn encryption_flag_ignores_the_file_name() {
     let report = probe_bytes(
         "fake.docx",
         RESTRICTED,
@@ -72,13 +67,14 @@ fn encryption_flag_alone_needs_no_second_parser() {
 }
 
 #[test]
-fn inconsistent_restricted_tree_stays_unknown() {
-    for (from, to) in [
-        ("/Count 1", "/Count 2"),
-        ("/Type/Page/", "/Type/Fake/"),
-        ("/Type/Pages/", "/Type/Other/"),
-        ("/Kids[4 0 R]", "/Kids[9 0 R]"),
-        ("/Kids[4 0 R]", "/Kids[2 0 R]"),
+fn restricted_tree_is_checked_like_any_other() {
+    for (from, to, pages) in [
+        // The traversal decides, not the number the file declares.
+        ("/Count 1", "/Count 2", Some(1)),
+        ("/Type/Page/", "/Type/Fake/", None),
+        ("/Type/Pages/", "/Type/Other/", None),
+        ("/Kids[4 0 R]", "/Kids[9 0 R]", None),
+        ("/Kids[4 0 R]", "/Kids[2 0 R]", None),
     ] {
         let mut broken = RESTRICTED.to_vec();
         let i = broken
@@ -99,20 +95,18 @@ fn inconsistent_restricted_tree_stays_unknown() {
             },
         )
         .unwrap();
-        assert!(
-            report
-                .execution
-                .paths
-                .iter()
-                .any(|s| s == "pdf.compatibility")
-        );
         assert_eq!(
             report.results["security.password_protected"].value,
             Some(json!(false))
         );
-        for k in ["pdf.page_tree_readable", "pdf.page_count"] {
-            assert!(report.results[k].value.is_none());
-        }
+        assert_eq!(
+            report.results["pdf.page_count"].value,
+            pages.map(|count| json!(count))
+        );
+        assert_eq!(
+            report.results["pdf.page_tree_readable"].value,
+            pages.map(|_| json!(true))
+        );
     }
 }
 
@@ -160,15 +154,7 @@ fn optional_access_reuses_evidence_without_opening_again() {
         .unwrap();
         assert_eq!(
             report.results["security.password_protected"].value,
-            needs_count.then_some(json!(false))
-        );
-        assert_eq!(
-            report
-                .execution
-                .paths
-                .iter()
-                .any(|s| s == "pdf.compatibility"),
-            needs_count
+            Some(json!(false))
         );
         assert_eq!(
             report.results.contains_key("pdf.page_tree_readable"),

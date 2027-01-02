@@ -177,6 +177,9 @@ pub struct OoxmlSession<R: Read + Seek> {
 struct PartContentTypes {
     defaults: BTreeMap<String, String>,
     overrides: BTreeMap<String, String>,
+    /// Keys declared more than once with different types. The last one wins,
+    /// except for the main part, where a conflict leaves the format undecided.
+    conflicts: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone)]

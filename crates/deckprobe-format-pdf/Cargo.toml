@@ -10,5 +10,3 @@ rust-version.workspace = true
 deckprobe-core = { path = "../deckprobe-core" }
 lopdf.workspace = true
 serde_json.workspace = true
-
-hayro-syntax = { version = "0.6", default-features = false }

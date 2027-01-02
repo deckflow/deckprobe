@@ -4,6 +4,30 @@ All notable changes to DeckProbe are documented here.
 
 ## [Unreleased]
 
+## [2.10.1] - 2027-01-02
+
+### Fixed
+
+- Loading a PDF now checks the timeout as it goes, and limits work and memory in proportion to the file size. In 2.10.0 some damaged or crafted PDFs could run far past the timeout or end the process, and with it the rest of a batch. Upgrading is recommended for anyone who probes untrusted files.
+- Large PDFs with many plain objects load much faster, and automatic expansion covers them. PDFs that keep tens of thousands of objects in compressed streams take somewhat longer than in 2.10.0, because loading now stays on one thread.
+- Office files open again when `[Content_Types].xml` or the package relationships carry harmless irregularities: the same extension in two cases (`jpg` and `JPG`), repeated entries, content type parameters, extension markup, a part name that is written in another case in one of these lists, or Windows separators. A conflict about the main document is still an error.
+- Restricted PDFs that open without a password report metadata, forms and security fields, not only the page count.
+- A page count is resolved for trees with a repeated page, an empty slot or an untyped root when the declared total agrees.
+- Security fields no longer rule anything out when an object that the document refers to could not be read. They are unknown instead of `false`, and so are the object, signature and attachment counts.
+- Scripts, actions and signatures are found when their type is written as a reference, and objects in compressed streams when the stream lacks its `/Type`.
+- The same PDF always gives the same answer. In 2.10.0, files with several revisions in compressed streams could report metadata of an older one.
+- `pdf.annotation_count` is unknown when the page tree cannot be verified.
+
+### Changed
+
+- One PDF reader replaces the two in 2.10.0. It is a patched copy of lopdf in `vendor/`. The `pdf.compatibility` path is gone from `execution.paths`.
+- `pdf.xref_type` is unknown when the cross-reference table had to be rebuilt. `pdf.repaired` is `false` for short cross-reference lines, which are now read directly.
+
+### Notes on 2.10.0
+
+- Content that no driver recognizes returns `UNSUPPORTED_FORMAT` (exit 3). Versions before 2.10.0 returned `MALFORMED_INPUT` (exit 4) when the extension was a supported one.
+- The default PowerPoint probe does not include `hidden_slide_count`. Request it by name or through `@all`.
+
 ## [2.10.0] - 2027-01-02
 
 - Reuse ZIP indexes, share Word body scans, read Excel workbook properties in one pass and skip unrelated slide assets and legacy Office content.

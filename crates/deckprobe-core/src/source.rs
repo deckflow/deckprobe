@@ -308,6 +308,14 @@ impl ProbeContext {
         Ok(())
     }
 
+    /// Whether time is left, for a parser that cannot borrow this context.
+    /// The caller still has to report the result of `check_time`.
+    pub fn time_left(&self) -> impl Fn() -> bool + use<> {
+        let started_at = self.state.lock().expect("cost state poisoned").started_at;
+        let timeout = self.budget.timeout;
+        move || started_at.elapsed() <= timeout
+    }
+
     /// Returns the first budget failure observed by a budgeted reader.
     ///
     /// Container parsers sometimes erase the nested I/O error text (for

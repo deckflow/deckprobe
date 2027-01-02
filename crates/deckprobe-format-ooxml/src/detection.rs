@@ -101,12 +101,17 @@ impl<R: Read + Seek> OoxmlSession<R> {
             .transpose()?
             .flatten();
         self.root_conformance = root.as_ref().map(|rel| rel.conformance);
-        let main = match (
-            root.as_ref().map(|rel| rel.target.as_str()),
-            candidates.as_slice(),
-        ) {
+        // OPC part names are case-insensitive.
+        let linked = root.as_ref().map(|rel| {
+            candidates
+                .iter()
+                .copied()
+                .find(|part| part.eq_ignore_ascii_case(&rel.target))
+                .unwrap_or(&rel.target)
+        });
+        let main = match (linked, candidates.as_slice()) {
             (Some(target), _) if candidates.contains(&target) => target,
-            (Some(target), _) if !self.has_entry(target) => {
+            (Some(target), _) if self.stored_name(target).is_none() => {
                 return Err(DeckProbeError::MalformedInput(
                     "officeDocument references a missing main part".into(),
                 ));
@@ -133,11 +138,17 @@ impl<R: Read + Seek> OoxmlSession<R> {
                 ));
             }
         };
-        let content_type = types
+        let extension = main.rsplit_once('.').map_or("", |(_, extension)| extension);
+        let (key, content_type) = types
             .overrides
-            .get(main)
-            .or_else(|| types.defaults.get(main.rsplit_once('.')?.1))
+            .get_key_value(main)
+            .or_else(|| types.defaults.get_key_value(extension))
             .ok_or_else(|| DeckProbeError::MalformedInput(format!("no content type for {main}")))?;
+        if types.conflicts.contains(key) {
+            return Err(DeckProbeError::MalformedInput(format!(
+                "conflicting content types for {main}"
+            )));
+        }
         let detected = main_profile(main, content_type).ok_or_else(|| {
             if MAIN_PARTS
                 .iter()
@@ -179,17 +190,14 @@ fn office_relationship(xml: &str, context: &ProbeContext) -> Result<Option<Offic
                     ) => "strict",
                     _ => return Ok(()),
                 };
-                if target.is_some() {
-                    return Err(DeckProbeError::MalformedInput(
-                        "multiple officeDocument root relationships".into(),
-                    ));
-                }
                 let Some(raw) = attrs.get("Target") else {
                     return Err(DeckProbeError::MalformedInput(
                         "missing officeDocument target".into(),
                     ));
                 };
-                let decoded = percent_decode(raw);
+                // Some producers write Windows separators.
+                let raw = raw.replace('\\', "/");
+                let decoded = percent_decode(&raw);
                 if attrs
                     .get("TargetMode")
                     .is_some_and(|mode| !mode.eq_ignore_ascii_case("internal"))
@@ -202,10 +210,20 @@ fn office_relationship(xml: &str, context: &ProbeContext) -> Result<Option<Offic
                         "officeDocument must reference an internal main part".into(),
                     ));
                 }
-                target = Some(OfficeRelationship {
-                    target: resolve_part_target("", raw),
+                let found = OfficeRelationship {
+                    target: resolve_part_target("", &raw),
                     conformance,
-                });
+                };
+                // Repeating the same relationship is harmless.
+                match &target {
+                    None => target = Some(found),
+                    Some(first) if first.target.eq_ignore_ascii_case(&found.target) => {}
+                    Some(_) => {
+                        return Err(DeckProbeError::MalformedInput(
+                            "multiple officeDocument root relationships".into(),
+                        ));
+                    }
+                }
             }
             Ok(())
         },
@@ -230,18 +248,16 @@ pub(super) fn parse_part_content_types(
                 _ => return Ok(()),
             };
             let (Some(part), Some(content)) = (attrs.get(key), attrs.get("ContentType")) else {
-                return Err(DeckProbeError::MalformedInput(format!(
-                    "incomplete {name} in {TYPES}"
-                )));
+                return Ok(());
             };
+            // Extensions compare without case, so `jpg` and `JPG` are one entry.
             let part = part.trim_start_matches('/').to_ascii_lowercase();
-            if table
-                .insert(part.clone(), content.trim().to_ascii_lowercase())
-                .is_some()
+            let content = content.split(';').next().unwrap_or_default();
+            let content = content.trim().to_ascii_lowercase();
+            if let Some(previous) = table.insert(part.clone(), content.clone())
+                && previous != content
             {
-                return Err(DeckProbeError::MalformedInput(format!(
-                    "duplicate {name} in {TYPES}"
-                )));
+                types.conflicts.insert(part);
             }
             Ok(())
         },
@@ -249,8 +265,9 @@ pub(super) fn parse_part_content_types(
     Ok(types)
 }
 
-// Both OPC manifests are flat. Check the root, nesting, namespace and EOF
-// rather than matching text in comments or arbitrary embedded elements.
+// Both OPC manifests are flat. Read only direct children of the expected root
+// in the expected namespace. Skip everything else: office suites open files
+// with extra markup, and it cannot change what the known entries say.
 fn visit_entries(
     xml: &str,
     root: &str,
@@ -279,8 +296,13 @@ fn visit_entries(
                 };
                 let local = start.local_name();
                 let name = std::str::from_utf8(local.as_ref()).map_err(|_| invalid())?;
-                if !valid_ns || depth > 1 || (depth == 0 && (seen_root || name != root)) {
+                if depth == 0 && (seen_root || !valid_ns || name != root) {
                     return Err(invalid());
+                }
+                seen_root = true;
+                depth += 1;
+                if depth != 2 || !valid_ns {
+                    continue;
                 }
                 let mut attributes = BTreeMap::new();
                 for (i, attr) in start.attributes().enumerate() {
@@ -294,17 +316,12 @@ fn visit_entries(
                         .map_err(|_| invalid())?;
                     attributes.insert(key.to_owned(), value.into_owned());
                 }
-                if depth == 1 {
-                    visit(name, &attributes)?;
-                }
-                seen_root = true;
-                depth += 1;
+                visit(name, &attributes)?;
             }
             Event::End(_) => depth = depth.checked_sub(1).ok_or_else(invalid)?,
-            Event::Text(text) if text.as_ref().iter().all(u8::is_ascii_whitespace) => {}
-            Event::Decl(_) | Event::Comment(_) | Event::PI(_) => {}
             Event::Eof if seen_root && depth == 0 => return check(),
-            _ => return Err(invalid()),
+            Event::Eof => return Err(invalid()),
+            _ => {}
         }
     }
 }
