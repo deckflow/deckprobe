@@ -526,6 +526,37 @@ fn checked_page_count(document: &Document) -> Option<usize> {
         .ok()?
         .as_reference()
         .ok()?;
+    walk_pages(root, document.objects.len(), |id, pending| {
+        let node = document.get_dictionary(id).ok()?;
+        match node.get(b"Type").ok()?.as_name().ok()? {
+            b"Page" => Some(PageNode::Leaf),
+            b"Pages" => {
+                let (_, kids) = document.dereference(node.get(b"Kids").ok()?).ok()?;
+                for kid in kids.as_array().ok()? {
+                    if pending.len() >= document.objects.len() {
+                        return None;
+                    }
+                    pending.push(kid.as_reference().ok()?);
+                }
+                Some(PageNode::Branch)
+            }
+            _ => None,
+        }
+    })
+}
+
+enum PageNode {
+    Leaf,
+    Branch,
+}
+
+// Both readers must visit the actual Kids graph. A tolerant reader's
+// recovered list can include orphan pages or non-page dictionaries.
+fn walk_pages<Id: Ord + Copy>(
+    root: Id,
+    limit: usize,
+    mut read: impl FnMut(Id, &mut Vec<Id>) -> Option<PageNode>,
+) -> Option<usize> {
     let mut pending = vec![root];
     let mut visited = BTreeSet::new();
     let mut count = 0;
@@ -533,20 +564,13 @@ fn checked_page_count(document: &Document) -> Option<usize> {
         if !visited.insert(id) {
             return None;
         }
-        let node = document.get_dictionary(id).ok()?;
-        match node.get(b"Type").ok()?.as_name().ok()? {
-            b"Page" if id != root => count += 1,
-            b"Pages" => {
-                let (_, kids) = document.dereference(node.get(b"Kids").ok()?).ok()?;
-                let kids = kids.as_array().ok()?;
-                if visited.len() + pending.len() + kids.len() > document.objects.len() {
-                    return None;
-                }
-                for kid in kids {
-                    pending.push(kid.as_reference().ok()?);
-                }
-            }
-            _ => return None,
+        match read(id, &mut pending)? {
+            PageNode::Leaf if id == root => return None,
+            PageNode::Leaf => count += 1,
+            PageNode::Branch => {}
+        }
+        if visited.len() + pending.len() > limit {
+            return None;
         }
     }
     Some(count)
@@ -581,16 +605,38 @@ fn compatibility_access(bytes: Rc<Vec<u8>>, limit: usize) -> Access {
 }
 
 fn compatible_count(pdf: &hayro_syntax::Pdf, limit: usize) -> Option<usize> {
-    use hayro_syntax::object::Dict;
-
+    use hayro_syntax::object::{Array, Dict, Name, ObjectIdentifier};
     if pdf.len() > limit {
         return None;
     }
     let xref = pdf.xref();
     let catalog = xref.get::<Dict<'_>>(xref.root_id())?;
-    let pages = catalog.get::<Dict<'_>>(b"Pages")?;
-    let count = usize::try_from(pages.get::<i32>(b"Count")?).ok()?;
-    (count > 0 && count <= limit && count == pdf.pages().len()).then_some(count)
+    if catalog.get::<Name<'_>>(b"Type")?.as_str() != "Catalog" {
+        return None;
+    }
+    let root = ObjectIdentifier::from(catalog.get_ref(b"Pages")?);
+    let pages = xref.get::<Dict<'_>>(root)?;
+    let declared = usize::try_from(pages.get::<i32>(b"Count")?).ok()?;
+    if declared == 0 || declared > limit {
+        return None;
+    }
+    let count = walk_pages(root, limit, |id, pending| {
+        let node = xref.get::<Dict<'_>>(id)?;
+        match node.get::<Name<'_>>(b"Type")?.as_str() {
+            "Page" => Some(PageNode::Leaf),
+            "Pages" => {
+                for kid in node.get::<Array<'_>>(b"Kids")?.raw_iter() {
+                    if pending.len() >= limit {
+                        return None;
+                    }
+                    pending.push(kid.as_obj_ref()?.into());
+                }
+                Some(PageNode::Branch)
+            }
+            _ => None,
+        }
+    })?;
+    (count == declared).then_some(count)
 }
 
 impl PdfSession {

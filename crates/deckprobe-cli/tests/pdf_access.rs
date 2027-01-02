@@ -73,30 +73,37 @@ fn encryption_flag_alone_needs_no_second_parser() {
 
 #[test]
 fn inconsistent_restricted_tree_stays_unknown() {
-    let mut broken = RESTRICTED.to_vec();
-    let marker = b"/Count 1";
-    let index = broken
-        .windows(marker.len())
-        .position(|s| s == marker)
+    for (from, to) in [
+        ("/Count 1", "/Count 2"),
+        ("/Type/Page/", "/Type/Fake/"),
+        ("/Type/Pages/", "/Type/Other/"),
+        ("/Kids[4 0 R]", "/Kids[9 0 R]"),
+        ("/Kids[4 0 R]", "/Kids[2 0 R]"),
+    ] {
+        let mut broken = RESTRICTED.to_vec();
+        let i = broken
+            .windows(from.len())
+            .position(|s| s == from.as_bytes())
+            .unwrap();
+        broken[i..i + from.len()].copy_from_slice(to.as_bytes());
+        let report = probe_bytes(
+            "broken.pdf",
+            broken,
+            ProbeOptions {
+                targets: vec!["page_tree_readable".into(), "page_count".into()],
+                ..Default::default()
+            },
+        )
         .unwrap();
-    broken[index + marker.len() - 1] = b'2';
-    let report = probe_bytes(
-        "broken.pdf",
-        broken,
-        ProbeOptions {
-            targets: vec!["page_tree_readable".into(), "page_count".into()],
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert!(
-        report
-            .execution
-            .paths
-            .iter()
-            .any(|s| s == "pdf.compatibility")
-    );
-    for k in ["pdf.page_tree_readable", "pdf.page_count"] {
-        assert!(report.results[k].value.is_none());
+        assert!(
+            report
+                .execution
+                .paths
+                .iter()
+                .any(|s| s == "pdf.compatibility")
+        );
+        for k in ["pdf.page_tree_readable", "pdf.page_count"] {
+            assert!(report.results[k].value.is_none());
+        }
     }
 }
