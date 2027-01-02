@@ -156,16 +156,10 @@ pub fn inventory<R: Read + Seek>(
         Mode::Motion | Mode::Visibility | Mode::Summary => 0,
     };
 
-    let entries = session
-        .entry_names()
-        .iter()
-        .map(|name| (name.to_ascii_lowercase(), name.clone()))
-        .collect::<HashMap<_, _>>();
     let mut scan = Scan {
         session,
         context,
         mode,
-        entries,
         issues: Vec::new(),
         issues_dropped: false,
         stopped: false,
@@ -362,8 +356,6 @@ struct Scan<'a, R: Read + Seek> {
     session: &'a mut OoxmlSession<R>,
     context: &'a ProbeContext,
     mode: Mode,
-    /// Lowercased entry name to the stored name: OPC part names are case-insensitive.
-    entries: HashMap<String, String>,
     issues: Vec<Value>,
     issues_dropped: bool,
     stopped: bool,
@@ -439,9 +431,9 @@ impl<R: Read + Seek> Scan<'_, R> {
 
     /// The stored spelling of a part name, so keys follow the package.
     fn canonical(&self, name: &str) -> String {
-        self.entries
-            .get(&name.to_ascii_lowercase())
-            .cloned()
+        self.session
+            .stored_name(name)
+            .map(str::to_owned)
             .unwrap_or_else(|| clip(name, 2_048))
     }
 
@@ -449,7 +441,7 @@ impl<R: Read + Seek> Scan<'_, R> {
         if self.stopped {
             return Ok(PartRead::Stopped);
         }
-        let Some(stored) = self.entries.get(&name.to_ascii_lowercase()).cloned() else {
+        let Some(stored) = self.session.stored_name(name).map(str::to_owned) else {
             return Ok(PartRead::Missing);
         };
         match self.session.read_text(self.context, &stored) {
@@ -964,7 +956,7 @@ impl<R: Read + Seek> Scan<'_, R> {
             }),
             Some(relationship) => {
                 let part = resolve_part_target(state.part, &relationship.target);
-                let missing = !self.entries.contains_key(&part.to_ascii_lowercase());
+                let missing = self.session.stored_name(&part).is_none();
                 json!({
                     "rel_id": shown,
                     "attribute": attribute,

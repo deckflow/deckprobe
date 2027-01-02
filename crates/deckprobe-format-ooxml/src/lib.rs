@@ -166,6 +166,7 @@ pub struct OoxmlSession<R: Read + Seek> {
     detection: Option<OoxmlDetection>,
     root_conformance: Option<&'static str>,
     entry_names: Vec<String>,
+    folded_entries: std::sync::OnceLock<HashMap<String, usize>>,
     properties: HashMap<String, Arc<BTreeMap<String, String>>>,
     text_cache: HashMap<String, String>,
     content_types_cache: Option<Arc<PartContentTypes>>,
@@ -199,6 +200,7 @@ impl PackageSession {
             detection: None,
             root_conformance: None,
             entry_names,
+            folded_entries: Default::default(),
             properties: HashMap::new(),
             text_cache: HashMap::new(),
             content_types_cache: None,
@@ -214,6 +216,24 @@ impl<R: Read + Seek> OoxmlSession<R> {
 
     pub fn entry_names(&self) -> &[String] {
         &self.entry_names
+    }
+
+    /// Use ZIP's existing index for canonical names. Build one shared
+    /// case-insensitive fallback only for parts with different spellings.
+    pub fn stored_name<'a>(&'a self, name: &'a str) -> Option<&'a str> {
+        if self.has_entry(name) {
+            return Some(name);
+        }
+        let index = self.folded_entries.get_or_init(|| {
+            self.entry_names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (n.to_ascii_lowercase(), i))
+                .collect()
+        });
+        index
+            .get(&name.to_ascii_lowercase())
+            .map(|&i| self.entry_names[i].as_str())
     }
 
     pub fn has_entry(&self, name: &str) -> bool {
@@ -387,11 +407,7 @@ impl<R: Read + Seek> OoxmlSession<R> {
             let types = self.part_content_types(context)?;
             for part_name in digital_signature_overrides(&types) {
                 let normalized = part_name.trim_start_matches('/').to_ascii_lowercase();
-                if self
-                    .entry_names
-                    .iter()
-                    .any(|entry| entry.eq_ignore_ascii_case(&normalized))
-                {
+                if self.stored_name(&normalized).is_some() {
                     parts.insert(normalized);
                 }
             }
