@@ -339,7 +339,15 @@ impl FormatDriver for OfficeLegacyDriver {
             ),
             PathDescriptor::new(
                 "office_legacy.content_statistics",
-                self.statistic_targets(),
+                if self.profile.profile == "xls"
+                    && request.targets.contains("excel.binary_workbook")
+                    && !request.targets.contains("excel.sheet_count")
+                    && !request.targets.contains("excel.sheet_names")
+                {
+                    &["excel.binary_workbook"]
+                } else {
+                    self.statistic_targets()
+                },
                 ProbeLevel::Metadata,
                 Confidence::Exact,
                 50,
@@ -359,7 +367,7 @@ impl FormatDriver for OfficeLegacyDriver {
     fn execute(
         &self,
         context: &mut ProbeContext,
-        _request: &ProbeRequest,
+        request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
         let mut output = Vec::new();
@@ -376,22 +384,49 @@ impl FormatDriver for OfficeLegacyDriver {
             }
         };
 
+        let wanted =
+            |t: &str| request.targets.contains(t) || plan.piggyback_targets.iter().any(|s| s == t);
         for path in &plan.paths {
             context.check_time()?;
             match path.as_str() {
                 "office_legacy.cfb_inventory" => {
                     let kind = self.profile.profile;
                     let encrypted = kind == "encrypted-ooxml";
-                    let macros = cfb.entries().iter().any(|entry| {
-                        let name = entry.name.to_ascii_lowercase();
-                        name.contains("vba") || name == "macros"
-                    });
-                    let embedded_files = cfb.entries().iter().any(|entry| {
-                        let name = entry.name.to_ascii_lowercase();
-                        name.contains("objectpool")
-                            || name.contains("ole10native")
-                            || name.contains("package")
-                    });
+                    let need_macros = wanted("security.has_macros");
+                    let need_embedded = wanted("security.has_embedded_files");
+                    if need_macros || need_embedded {
+                        let mut macros = false;
+                        let mut embedded = false;
+                        for entry in cfb.entries() {
+                            let name = entry.name.to_ascii_lowercase();
+                            macros |= need_macros && (name.contains("vba") || name == "macros");
+                            embedded |= need_embedded
+                                && (name.contains("objectpool")
+                                    || name.contains("ole10native")
+                                    || name.contains("package"));
+                            if (!need_macros || macros) && (!need_embedded || embedded) {
+                                break;
+                            }
+                        }
+                        if need_macros {
+                            output.push(Evidence::resolved(
+                                "security.has_macros",
+                                macros,
+                                Confidence::Exact,
+                                path,
+                                "CFB directory inventory",
+                            ));
+                        }
+                        if need_embedded {
+                            output.push(Evidence::resolved(
+                                "security.has_embedded_files",
+                                embedded,
+                                Confidence::Exact,
+                                path,
+                                "CFB embedded-object storage inventory",
+                            ));
+                        }
+                    }
                     output.extend(deckprobe_core::identity_evidence(
                         context,
                         &self.profile,
@@ -424,20 +459,6 @@ impl FormatDriver for OfficeLegacyDriver {
                                 path,
                             )
                         },
-                        Evidence::resolved(
-                            "security.has_macros",
-                            macros,
-                            Confidence::Exact,
-                            path,
-                            "CFB directory inventory",
-                        ),
-                        Evidence::resolved(
-                            "security.has_embedded_files",
-                            embedded_files,
-                            Confidence::Exact,
-                            path,
-                            "CFB embedded-object storage inventory",
-                        ),
                         Evidence::resolved(
                             "office.document_kind",
                             office_kind(kind),
@@ -514,7 +535,7 @@ impl FormatDriver for OfficeLegacyDriver {
                     });
                 }
                 "office_legacy.content_statistics" => {
-                    output.extend(content_statistics(context, &self.profile, path)?);
+                    output.extend(content_statistics(context, &self.profile, path, &wanted)?);
                 }
                 other => {
                     return Err(DeckProbeError::InvalidRequest(format!(
@@ -619,101 +640,104 @@ fn content_statistics(
     context: &ProbeContext,
     profile: &FormatProfile,
     path: &str,
+    wanted: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<Evidence>> {
-    let reader = context.open_budgeted_reader()?;
-    let evidence = match profile.profile {
+    let mut evidence = Vec::new();
+    let mut add = |target: &str, value: serde_json::Value, source: &str| {
+        evidence.push(Evidence::resolved(
+            target,
+            value,
+            Confidence::Exact,
+            path,
+            source,
+        ));
+    };
+    match profile.profile {
         "doc" => {
-            let document = DocDocument::from_reader(reader)
-                .map_err(|error| map_legacy_error(context, "cannot parse DOC content", error))?;
-            let text = document.plain_text_ref();
-            vec![
-                Evidence::resolved(
+            let doc = DocDocument::from_reader(context.open_budgeted_reader()?)
+                .map_err(|e| map_legacy_error(context, "cannot parse DOC content", e))?;
+            let text = doc.plain_text_ref();
+            if wanted("word.word_count") {
+                add(
                     "word.word_count",
                     json!(text.split_whitespace().count()),
-                    Confidence::Exact,
-                    path,
                     "DOC piece table",
-                ),
-                Evidence::resolved(
+                );
+            }
+            if wanted("word.character_count") {
+                add(
                     "word.character_count",
                     json!(text.chars().count()),
-                    Confidence::Exact,
-                    path,
                     "DOC piece table",
-                ),
-                Evidence::resolved(
+                );
+            }
+            if wanted("word.paragraph_count") {
+                add(
                     "word.paragraph_count",
-                    json!(text.lines().filter(|line| !line.trim().is_empty()).count()),
-                    Confidence::Exact,
-                    path,
+                    json!(text.lines().filter(|l| !l.trim().is_empty()).count()),
                     "DOC piece table",
-                ),
-            ]
+                );
+            }
         }
         "xls" => {
-            let document = XlsDocument::from_reader(reader)
-                .map_err(|error| map_legacy_error(context, "cannot parse XLS content", error))?;
-            let names = document
-                .sheets
-                .iter()
-                .map(|sheet| sheet.name.clone())
-                .collect::<Vec<_>>();
-            vec![
-                Evidence::resolved(
-                    "excel.sheet_count",
-                    json!(document.sheets.len()),
-                    Confidence::Exact,
-                    path,
-                    "BIFF workbook stream",
-                ),
-                Evidence::resolved(
-                    "excel.sheet_names",
-                    json!(names),
-                    Confidence::Exact,
-                    path,
-                    "BIFF workbook stream",
-                ),
-                Evidence::resolved(
-                    "excel.binary_workbook",
-                    true,
-                    Confidence::Exact,
-                    path,
-                    "BIFF workbook stream",
-                ),
-            ]
+            // Detection already verified a root-level Workbook or Book stream.
+            if wanted("excel.binary_workbook") {
+                add("excel.binary_workbook", json!(true), "BIFF workbook stream");
+            }
+            if wanted("excel.sheet_count") || wanted("excel.sheet_names") {
+                let doc = XlsDocument::from_reader(context.open_budgeted_reader()?)
+                    .map_err(|e| map_legacy_error(context, "cannot parse XLS content", e))?;
+                if wanted("excel.sheet_count") {
+                    add(
+                        "excel.sheet_count",
+                        json!(doc.sheets.len()),
+                        "BIFF workbook stream",
+                    );
+                }
+                if wanted("excel.sheet_names") {
+                    let names = doc
+                        .sheets
+                        .into_iter()
+                        .map(|s| serde_json::Value::String(s.name))
+                        .collect();
+                    add(
+                        "excel.sheet_names",
+                        serde_json::Value::Array(names),
+                        "BIFF workbook stream",
+                    );
+                }
+            }
         }
         "ppt" => {
-            let document = PptDocument::from_reader(reader)
-                .map_err(|error| map_legacy_error(context, "cannot parse PPT content", error))?;
-            let notes = document
-                .slides
-                .iter()
-                .filter(|slide| {
-                    slide
-                        .text_runs
-                        .iter()
-                        .any(|run| run.text_type == TextType::Notes)
-                })
-                .count();
-            vec![
-                Evidence::resolved(
+            let doc = PptDocument::from_reader(context.open_budgeted_reader()?)
+                .map_err(|e| map_legacy_error(context, "cannot parse PPT content", e))?;
+            if wanted("powerpoint.slide_count") {
+                add(
                     "powerpoint.slide_count",
-                    json!(document.slides.len()),
-                    Confidence::Exact,
-                    path,
+                    json!(doc.slides.len()),
                     "PPT persist directory",
-                ),
-                Evidence::resolved(
+                );
+            }
+            if wanted("powerpoint.notes_slide_count") {
+                let notes = doc
+                    .slides
+                    .iter()
+                    .filter(|slide| {
+                        slide
+                            .text_runs
+                            .iter()
+                            .any(|run| run.text_type == TextType::Notes)
+                    })
+                    .count();
+                add(
                     "powerpoint.notes_slide_count",
                     json!(notes),
-                    Confidence::Exact,
-                    path,
                     "PPT text records",
-                ),
-            ]
+                );
+            }
         }
-        _ => Vec::new(),
-    };
+        _ => {}
+    }
     context.check_time()?;
     Ok(evidence)
 }

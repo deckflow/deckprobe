@@ -750,3 +750,23 @@ fn office_owner_records_are_private_skippable_and_content_driven() {
         Err(DeckProbeError::UnsupportedFormat(_))
     ));
 }
+
+#[test]
+fn binary_workbook_does_not_require_a_cell_parser() {
+    let bytes = compound(&["Workbook"]);
+    let report = probe_bytes(
+        "a.xls",
+        bytes,
+        ProbeOptions {
+            targets: vec!["binary_workbook".into()],
+            optional_targets: vec!["sheet_count".into()],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        report.results["excel.binary_workbook"].value,
+        Some(serde_json::json!(true))
+    );
+    assert!(report.execution.piggyback_targets.is_empty());
+}
