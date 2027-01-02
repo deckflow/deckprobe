@@ -37,6 +37,11 @@ wasm-bindgen = "0.2"
 web-time = "1"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 
+# Keep the PDF reader within the default 500 ms probe budget on shared
+# CI runners while retaining debug assertions in workspace tests.
+[profile.test.package.hayro-syntax]
+opt-level = 2
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
