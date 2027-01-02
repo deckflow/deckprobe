@@ -1216,9 +1216,18 @@ fn collect_attributes(
 }
 
 pub fn first_element_attributes(xml: &str, wanted: &str) -> Option<BTreeMap<String, String>> {
-    start_elements_with_attributes(xml, wanted)
-        .into_iter()
-        .next()
+    let mut reader = Reader::from_str(xml);
+    loop {
+        match reader.read_event().ok()? {
+            Event::Start(event) | Event::Empty(event)
+                if local_name(event.name().as_ref()) == wanted =>
+            {
+                return Some(collect_attributes(&reader, &event));
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    }
 }
 
 pub fn count_unique_parts(names: &[String], prefix: &str, suffix: &str) -> usize {

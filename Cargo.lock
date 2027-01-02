@@ -374,6 +374,7 @@ version = "2.10.0"
 dependencies = [
  "deckprobe-core",
  "deckprobe-format-ooxml",
+ "quick-xml 0.38.4",
  "serde_json",
 ]
 
