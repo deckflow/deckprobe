@@ -138,3 +138,25 @@ fn automatic_ceiling_and_explicit_timeout_are_hard_limits() {
         Err(DeckProbeError::BudgetExceeded(_))
     ));
 }
+
+#[cfg(not(debug_assertions))]
+#[test]
+fn release_default_budget_handles_large_pdf() {
+    let bytes = large_pdf();
+    let len = bytes.len() as u64;
+    let report = probe_bytes(
+        "upload.pdf",
+        bytes,
+        ProbeOptions {
+            targets: vec!["page_count".into()],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.execution.actual_cost.physical_bytes_read, len);
+    assert_eq!(
+        report.results["pdf.page_count"].value,
+        Some(serde_json::json!(1))
+    );
+    assert_eq!(report.diagnostics[0].code, "BUDGET_EXPANDED");
+}

@@ -90,7 +90,11 @@ fn inconsistent_restricted_tree_stays_unknown() {
             "broken.pdf",
             broken,
             ProbeOptions {
-                targets: vec!["page_tree_readable".into(), "page_count".into()],
+                targets: vec![
+                    "page_tree_readable".into(),
+                    "page_count".into(),
+                    "password_protected".into(),
+                ],
                 ..Default::default()
             },
         )
@@ -101,6 +105,10 @@ fn inconsistent_restricted_tree_stays_unknown() {
                 .paths
                 .iter()
                 .any(|s| s == "pdf.compatibility")
+        );
+        assert_eq!(
+            report.results["security.password_protected"].value,
+            Some(json!(false))
         );
         for k in ["pdf.page_tree_readable", "pdf.page_count"] {
             assert!(report.results[k].value.is_none());
@@ -152,7 +160,7 @@ fn optional_access_reuses_evidence_without_opening_again() {
         .unwrap();
         assert_eq!(
             report.results["security.password_protected"].value,
-            needs_count.then(|| json!(false))
+            needs_count.then_some(json!(false))
         );
         assert_eq!(
             report

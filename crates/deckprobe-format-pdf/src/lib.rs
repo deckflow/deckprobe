@@ -350,25 +350,20 @@ impl FormatDriver for PdfDriver {
         Ok(())
     }
 
-    fn execute_adaptive(
-        &self,
-        context: &mut ProbeContext,
-        request: &ProbeRequest,
-        plan: &mut ExecutionPlan,
-    ) -> Result<Vec<Evidence>> {
-        let evidence = self.execute(context, request, plan)?;
-        if evidence.iter().any(|e| e.path == COMPAT) {
-            plan.paths.push(COMPAT.into());
-            plan.estimated_cost += 100;
-        }
-        Ok(evidence)
-    }
-
     fn execute(
         &self,
         context: &mut ProbeContext,
         request: &ProbeRequest,
         plan: &ExecutionPlan,
+    ) -> Result<Vec<Evidence>> {
+        self.execute_adaptive(context, request, &mut plan.clone())
+    }
+
+    fn execute_adaptive(
+        &self,
+        context: &mut ProbeContext,
+        request: &ProbeRequest,
+        plan: &mut ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
         let wants = |target: &str| {
             request.targets.contains(target) || plan.piggyback_targets.iter().any(|s| s == target)
@@ -378,6 +373,7 @@ impl FormatDriver for PdfDriver {
             .then(|| PdfSession::open(context, request))
             .transpose()?;
         let mut output = Vec::new();
+        let mut feature_path = None;
         for path in &plan.paths {
             context.check_time()?;
             match path.as_str() {
@@ -454,29 +450,8 @@ impl FormatDriver for PdfDriver {
                             session.repair_source,
                         ),
                     ]);
-                    if wants("pdf.page_count") || wants("pdf.page_tree_readable") {
-                        output.push(
-                            match document_content_available(&session.document)
-                                .then(|| checked_page_count(&session.document))
-                                .flatten()
-                            {
-                                Some(count) => Evidence::resolved(
-                                    "pdf.page_count",
-                                    json!(count),
-                                    Confidence::Exact,
-                                    path,
-                                    "PDF page tree",
-                                ),
-                                None => Evidence::unresolved(
-                                    "pdf.page_count",
-                                    deckprobe_core::TargetStatus::Unknown,
-                                    path,
-                                ),
-                            },
-                        );
-                    }
                     if wants("pdf.xref_type") {
-                        output.push(match xref_type(&session.document) {
+                        output.push(match xref_type(&session.document, &session.bytes) {
                             Some(kind) => Evidence::resolved(
                                 "pdf.xref_type",
                                 kind,
@@ -512,7 +487,7 @@ impl FormatDriver for PdfDriver {
                             continue;
                         }
                         output.push(
-                            match info.as_ref().and_then(|dictionary| {
+                            match info.and_then(|dictionary| {
                                 object_text(&session.document, dictionary.get(key).ok()?)
                             }) {
                                 Some(value) => Evidence::resolved(
@@ -535,6 +510,10 @@ impl FormatDriver for PdfDriver {
                 | "pdf.deep_document_features"
                 | "pdf.active_content_assessment" => {
                     let session = session.as_ref().expect("PDF session");
+                    if feature_path.is_some() {
+                        continue;
+                    }
+                    feature_path = Some(path.as_str());
                     output.extend(feature_evidence(
                         &session.document,
                         request
@@ -554,25 +533,37 @@ impl FormatDriver for PdfDriver {
             }
         }
         if let Some(session) = session {
-            if wants("security.password_protected") {
-                let path = plan
-                    .paths
-                    .iter()
-                    .find(|p| p.contains("features") || p.ends_with("assessment"))
-                    .map_or("pdf.document_structure", String::as_str);
-                if request.targets.contains("security.password_protected")
-                    || document_content_available(&session.document)
-                {
-                    output.push(password_protection_evidence(&session.document, path));
+            let pages = plan.paths.iter().any(|s| s == "pdf.document_structure")
+                && (wants(COUNT) || wants(TREE));
+            let password = wants(PASSWORD);
+            if pages || password {
+                let (access, fallback) =
+                    session.access(context, pages, request.targets.contains(PASSWORD))?;
+                let path = if fallback {
+                    COMPAT
                 } else {
-                    output.push(Evidence::unresolved(
-                        "security.password_protected",
-                        deckprobe_core::TargetStatus::Unknown,
-                        path,
-                    ));
+                    "pdf.document_structure"
+                };
+                if password {
+                    let password_path = if fallback {
+                        COMPAT
+                    } else {
+                        feature_path.unwrap_or(path)
+                    };
+                    output.push(access.evidence(PASSWORD, password_path));
+                }
+                if pages {
+                    for target in [COUNT, TREE] {
+                        if wants(target) {
+                            output.push(access.evidence(target, path));
+                        }
+                    }
+                }
+                if fallback {
+                    plan.paths.push(COMPAT.into());
+                    plan.estimated_cost += 100;
                 }
             }
-            session.verify_access(context, request, &mut output)?;
         }
         context.check_time()?;
         Ok(output)
@@ -649,29 +640,46 @@ struct PdfSession {
 
 const COMPAT: &str = "pdf.compatibility";
 
-// A second parser must agree with the declared count. Never treat an
-// empty or partially readable encrypted tree as proof of zero pages.
-#[derive(Debug, PartialEq)]
+const PASSWORD: &str = "security.password_protected";
+const COUNT: &str = "pdf.page_count";
+const TREE: &str = "pdf.page_tree_readable";
+
+#[derive(Debug, Clone, Copy)]
 enum Access {
-    Verified(usize),
+    Opened(Option<usize>),
     Locked,
     Unknown,
 }
 
-fn compatibility_access(bytes: Rc<Vec<u8>>, limit: usize) -> Access {
+impl Access {
+    fn evidence(self, target: &str, path: &str) -> Evidence {
+        let (value, source) = match (self, target) {
+            (Self::Opened(_), PASSWORD) => {
+                (json!(false), "PDF opened without supplied credentials")
+            }
+            (Self::Locked, PASSWORD) => (json!(true), "PDF requires credentials"),
+            (Self::Locked, TREE) => (json!(false), "PDF requires credentials"),
+            (Self::Opened(Some(n)), COUNT) => (json!(n), "Verified PDF page tree"),
+            (Self::Opened(Some(_)), TREE) => (json!(true), "Verified PDF page tree"),
+            _ => return Evidence::unresolved(target, deckprobe_core::TargetStatus::Unknown, path),
+        };
+        Evidence::resolved(target, value, Confidence::Exact, path, source)
+    }
+}
+
+fn compatibility_access(bytes: Rc<Vec<u8>>, limit: usize, pages: bool) -> Access {
     use hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
     match Pdf::new(bytes) {
-        Ok(pdf) => compatible_count(&pdf, limit).map_or(Access::Unknown, Access::Verified),
+        Ok(pdf) if pdf.len() <= limit => {
+            Access::Opened(pages.then(|| compatible_count(&pdf, limit)).flatten())
+        }
         Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected)) => Access::Locked,
-        Err(_) => Access::Unknown,
+        _ => Access::Unknown,
     }
 }
 
 fn compatible_count(pdf: &hayro_syntax::Pdf, limit: usize) -> Option<usize> {
     use hayro_syntax::object::{Array, Dict, Name, ObjectIdentifier};
-    if pdf.len() > limit {
-        return None;
-    }
     let xref = pdf.xref();
     let catalog = xref.get::<Dict<'_>>(xref.root_id())?;
     if catalog.get::<Name<'_>>(b"Type")?.as_str() != "Catalog" {
@@ -703,94 +711,56 @@ fn compatible_count(pdf: &hayro_syntax::Pdf, limit: usize) -> Option<usize> {
 }
 
 impl PdfSession {
-    fn verify_access(
+    fn access(
         &self,
         context: &ProbeContext,
-        request: &ProbeRequest,
-        output: &mut Vec<Evidence>,
-    ) -> Result<()> {
-        const PASSWORD: &str = "security.password_protected";
-        const COUNT: &str = "pdf.page_count";
-        const TREE: &str = "pdf.page_tree_readable";
-        let password = output.iter().find(|e| e.target == PASSWORD);
-        let mut locked = password
-            .and_then(|e| e.value.as_ref())
-            .and_then(|v| v.as_bool());
-        let mut readable = output
-            .iter()
-            .any(|e| e.target == COUNT && e.value.is_some());
-        let mut path = "pdf.document_structure";
-        let needs_count = request.targets.contains(COUNT) || request.targets.contains(TREE);
-        let needs_password = request.targets.contains(PASSWORD) && locked.is_none();
-        if self.document.trailer.get(b"Encrypt").is_ok()
-            && locked != Some(true)
-            && ((needs_count && !readable) || needs_password)
-            && self.bytes.len() <= 16 * 1024 * 1024
-            && self.document.reference_table.entries.len() <= self.max_objects
-        {
-            context.check_time()?;
-            let remaining = context.budget().timeout.as_secs_f64() * 1000.0
-                - context.cost_snapshot(true).elapsed_ms.unwrap_or_default();
-            if remaining >= 2.0 + self.bytes.len().div_ceil(128 * 1024) as f64 {
-                path = COMPAT;
-                let access = compatibility_access(self.bytes.clone(), self.max_objects);
-                let count = match access {
-                    Access::Verified(n) => {
-                        locked = Some(false);
-                        Some(n)
-                    }
-                    Access::Locked => {
-                        locked = Some(true);
-                        None
-                    }
-                    Access::Unknown => None,
-                };
-                for e in output
-                    .iter_mut()
-                    .filter(|e| (e.target == COUNT || e.target == PASSWORD) && e.value.is_none())
-                {
-                    let value = if e.target == COUNT {
-                        count.map(|x| json!(x))
-                    } else {
-                        locked.map(|x| json!(x))
-                    };
-                    if let Some(value) = value {
-                        *e = Evidence::resolved(
-                            e.target.clone(),
-                            value,
-                            Confidence::Exact,
-                            path,
-                            if access == Access::Locked {
-                                "hayro-syntax requires a password"
-                            } else {
-                                "hayro-syntax opened without supplied credentials and verified /Count against page traversal"
-                            },
-                        );
-                    } else {
-                        e.path = path.into();
-                    }
-                }
-                readable |= count.is_some();
+        pages: bool,
+        require_password: bool,
+    ) -> Result<(Access, bool)> {
+        let doc = &self.document;
+        if document_content_available(doc) {
+            return Ok((
+                Access::Opened(pages.then(|| checked_page_count(doc)).flatten()),
+                false,
+            ));
+        }
+        let primary = if require_password {
+            match doc.authenticate_password("") {
+                Ok(()) => Access::Opened(None),
+                Err(lopdf::Error::Decryption(
+                    lopdf::encryption::DecryptionError::IncorrectPassword,
+                )) => Access::Locked,
+                Err(_) => Access::Unknown,
             }
+        } else {
+            Access::Unknown
+        };
+        let needs_reader = match primary {
+            Access::Locked => false,
+            Access::Opened(_) => pages,
+            Access::Unknown => pages || require_password,
+        };
+        if !needs_reader
+            || self.bytes.len() > 16 * 1024 * 1024
+            || doc.reference_table.entries.len() > self.max_objects
+        {
+            return Ok((primary, false));
         }
-        if output.iter().any(|e| e.target == COUNT) {
-            output.push(if readable || locked == Some(true) {
-                Evidence::resolved(
-                    TREE,
-                    readable,
-                    Confidence::Exact,
-                    path,
-                    if readable {
-                        "Verified PDF page tree"
-                    } else {
-                        "PDF requires credentials"
-                    },
-                )
-            } else {
-                Evidence::unresolved(TREE, deckprobe_core::TargetStatus::Unknown, path)
-            });
+        context.check_time()?;
+        let remaining = context.budget().timeout.as_secs_f64() * 1000.0
+            - context.cost_snapshot(true).elapsed_ms.unwrap_or_default();
+        if remaining < 8.0 + self.bytes.len().div_ceil(128 * 1024) as f64 {
+            return Ok((primary, false));
         }
-        Ok(())
+        let result = compatibility_access(self.bytes.clone(), self.max_objects, pages);
+        context.check_time()?;
+        Ok((
+            match (primary, result) {
+                (Access::Opened(_), Access::Unknown | Access::Locked) => primary,
+                _ => result,
+            },
+            true,
+        ))
     }
 
     fn open(context: &mut ProbeContext, request: &ProbeRequest) -> Result<Self> {
@@ -931,41 +901,6 @@ fn feature_evidence<'a>(
         });
     }
     output
-}
-
-fn password_protection_evidence(document: &Document, path: &str) -> Evidence {
-    if document.trailer.get(b"Encrypt").is_err() {
-        return Evidence::resolved(
-            "security.password_protected",
-            false,
-            Confidence::Exact,
-            path,
-            "PDF trailer has no /Encrypt entry",
-        );
-    }
-    match document.authenticate_password("") {
-        Ok(()) => Evidence::resolved(
-            "security.password_protected",
-            false,
-            Confidence::Exact,
-            path,
-            "PDF encryption accepts the empty password",
-        ),
-        Err(lopdf::Error::Decryption(lopdf::encryption::DecryptionError::IncorrectPassword)) => {
-            Evidence::resolved(
-                "security.password_protected",
-                true,
-                Confidence::Exact,
-                path,
-                "PDF encryption rejects the empty password",
-            )
-        }
-        Err(_) => Evidence::unresolved(
-            "security.password_protected",
-            deckprobe_core::TargetStatus::Unknown,
-            path,
-        ),
-    }
 }
 
 fn document_content_available(document: &Document) -> bool {
@@ -1411,7 +1346,43 @@ fn contains_ascii(haystack: &[u8], needle: &[u8]) -> bool {
         .any(|window| window == needle)
 }
 
-fn xref_type(doc: &Document) -> Option<&'static str> {
+#[derive(Debug, PartialEq)]
+enum TableKind {
+    Plain,
+    Supplemented(u32),
+}
+
+// lopdf consumes /XRefStm while following /Prev. Re-read only the
+// current trailer dictionary from the cached buffer, never page data.
+fn table_kind(doc: &Document, bytes: &[u8]) -> Option<TableKind> {
+    use hayro_syntax::{
+        object::Dict,
+        reader::{Reader, ReaderExt},
+    };
+    if let Ok(link) = doc.trailer.get(b"XRefStm") {
+        return Some(TableKind::Supplemented(
+            u32::try_from(link.as_i64().ok()?).ok()?,
+        ));
+    }
+    let section = bytes.get(doc.xref_start..)?;
+    let tail = &section[section.len().saturating_sub(64 * 1024)..];
+    let pos = tail.windows(7).rposition(|w| w == b"trailer")?;
+    let mut reader = Reader::new(&tail[pos + 7..]);
+    reader.skip_white_spaces_and_comments();
+    let trailer = reader.read_without_context::<Dict<'_>>()?;
+    reader.skip_white_spaces_and_comments();
+    if !reader.tail()?.starts_with(b"startxref") {
+        return None;
+    }
+    if !trailer.contains_key(b"XRefStm") {
+        return Some(TableKind::Plain);
+    }
+    Some(TableKind::Supplemented(
+        u32::try_from(trailer.get::<i32>(b"XRefStm")?).ok()?,
+    ))
+}
+
+fn xref_type(doc: &Document, bytes: &[u8]) -> Option<&'static str> {
     use lopdf::xref::{XrefEntry, XrefType};
     if matches!(
         doc.reference_table.cross_reference_type,
@@ -1421,10 +1392,9 @@ fn xref_type(doc: &Document) -> Option<&'static str> {
     }
     // The table may point to a supplementary stream. Never infer that
     // from untrusted tokens in page contents, comments or old revisions.
-    let Ok(link) = doc.trailer.get(b"XRefStm") else {
+    let TableKind::Supplemented(offset) = table_kind(doc, bytes)? else {
         return Some("table");
     };
-    let offset = u32::try_from(link.as_i64().ok()?).ok()?;
     let id = doc
         .reference_table
         .entries
@@ -1440,11 +1410,11 @@ fn xref_type(doc: &Document) -> Option<&'static str> {
     (stream.dict.get(b"Type").ok()?.as_name().ok()? == b"XRef").then_some("hybrid")
 }
 
-fn info_dictionary(document: &Document) -> Option<Dictionary> {
+fn info_dictionary(document: &Document) -> Option<&Dictionary> {
     let object = document.trailer.get(b"Info").ok()?;
     match object {
-        Object::Reference(id) => document.get_dictionary(*id).ok().cloned(),
-        Object::Dictionary(dictionary) => Some(dictionary.clone()),
+        Object::Reference(id) => document.get_dictionary(*id).ok(),
+        Object::Dictionary(dictionary) => Some(dictionary),
         _ => None,
     }
 }
@@ -1484,11 +1454,38 @@ mod tests {
         use lopdf::xref::XrefType;
         let mut doc = Document::new();
         doc.reference_table.cross_reference_type = XrefType::CrossReferenceTable;
-        assert_eq!(xref_type(&doc), Some("table"));
-        doc.trailer.set("XRefStm", 123);
-        assert_eq!(xref_type(&doc), None);
+        assert_eq!(
+            xref_type(&doc, b"xref\ntrailer <<>>\nstartxref"),
+            Some("table")
+        );
+        let trailer = b"xref\ntrailer << /XRefStm 123 /Prev 77 >>\nstartxref";
+        assert_eq!(xref_type(&doc, trailer), None);
+        doc.reference_table.entries.insert(
+            4,
+            lopdf::xref::XrefEntry::Normal {
+                offset: 123,
+                generation: 0,
+            },
+        );
+        doc.objects.insert(
+            (4, 0),
+            Object::Stream(lopdf::Stream::new(
+                lopdf::dictionary! {"Type"=>"XRef"},
+                Vec::new(),
+            )),
+        );
+        assert_eq!(xref_type(&doc, trailer), Some("hybrid"));
+        assert_eq!(
+            xref_type(&doc, b"xref\ntrailer << /Info (/XRefStm 123) >>\nstartxref"),
+            Some("table")
+        );
+        doc.trailer.set("XRefStm", 456);
+        assert_eq!(xref_type(&doc, b"xref\ntrailer <<>>\nstartxref"), None);
         doc.reference_table.cross_reference_type = XrefType::CrossReferenceStream;
-        assert_eq!(xref_type(&doc), Some("stream"));
+        assert_eq!(
+            xref_type(&doc, b"xref\ntrailer <<>>\nstartxref"),
+            Some("stream")
+        );
     }
 
     #[test]
