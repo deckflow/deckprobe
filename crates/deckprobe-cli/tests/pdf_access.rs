@@ -107,3 +107,20 @@ fn inconsistent_restricted_tree_stays_unknown() {
         }
     }
 }
+
+#[test]
+fn page_text_does_not_define_xref_kind() {
+    let mut bytes = RESTRICTED.to_vec();
+    let i = bytes.windows(9).position(|s| s == b"startxref").unwrap();
+    bytes.splice(i..i, b"% /Type /XRef\n".iter().copied());
+    let report = probe_bytes(
+        "comment.pdf",
+        bytes,
+        ProbeOptions {
+            targets: vec!["xref_type".into()],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.results["pdf.xref_type"].value, Some(json!("table")));
+}

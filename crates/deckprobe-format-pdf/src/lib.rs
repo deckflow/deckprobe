@@ -444,13 +444,6 @@ impl FormatDriver for PdfDriver {
                             )
                         },
                         Evidence::resolved(
-                            "pdf.xref_type",
-                            detect_xref_type(&session.bytes),
-                            Confidence::Exact,
-                            path,
-                            "xref syntax",
-                        ),
-                        Evidence::resolved(
                             "pdf.repaired",
                             session.repaired,
                             Confidence::Exact,
@@ -458,6 +451,24 @@ impl FormatDriver for PdfDriver {
                             session.repair_source,
                         ),
                     ]);
+                    if request.targets.contains("pdf.xref_type")
+                        || plan.piggyback_targets.iter().any(|s| s == "pdf.xref_type")
+                    {
+                        output.push(match xref_type(&session.document) {
+                            Some(kind) => Evidence::resolved(
+                                "pdf.xref_type",
+                                kind,
+                                Confidence::Exact,
+                                path,
+                                "parsed cross-reference section",
+                            ),
+                            None => Evidence::unresolved(
+                                "pdf.xref_type",
+                                deckprobe_core::TargetStatus::Unknown,
+                                path,
+                            ),
+                        });
+                    }
                 }
                 "pdf.info_dictionary" => {
                     let session = session.as_ref().expect("PDF session");
@@ -1409,15 +1420,33 @@ fn contains_ascii(haystack: &[u8], needle: &[u8]) -> bool {
         .any(|window| window == needle)
 }
 
-fn detect_xref_type(bytes: &[u8]) -> &'static str {
-    let table = contains_ascii(bytes, b"\nxref") || contains_ascii(bytes, b"\rxref");
-    let stream = contains_ascii(bytes, b"/Type/XRef") || contains_ascii(bytes, b"/Type /XRef");
-    match (table, stream) {
-        (true, true) => "hybrid",
-        (true, false) => "table",
-        (false, true) => "stream",
-        _ => "unknown",
+fn xref_type(doc: &Document) -> Option<&'static str> {
+    use lopdf::xref::{XrefEntry, XrefType};
+    if matches!(
+        doc.reference_table.cross_reference_type,
+        XrefType::CrossReferenceStream
+    ) {
+        return Some("stream");
     }
+    // The table may point to a supplementary stream. Never infer that
+    // from untrusted tokens in page contents, comments or old revisions.
+    let Ok(link) = doc.trailer.get(b"XRefStm") else {
+        return Some("table");
+    };
+    let offset = u32::try_from(link.as_i64().ok()?).ok()?;
+    let id = doc
+        .reference_table
+        .entries
+        .iter()
+        .find_map(|(&number, entry)| match entry {
+            XrefEntry::Normal {
+                offset: pos,
+                generation,
+            } if *pos == offset => Some((number, *generation)),
+            _ => None,
+        })?;
+    let stream = doc.get_object(id).ok()?.as_stream().ok()?;
+    (stream.dict.get(b"Type").ok()?.as_name().ok()? == b"XRef").then_some("hybrid")
 }
 
 fn info_dictionary(document: &Document) -> Option<Dictionary> {
@@ -1458,6 +1487,18 @@ fn decode_pdf_string(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xref_kind_follows_the_parsed_section() {
+        use lopdf::xref::XrefType;
+        let mut doc = Document::new();
+        doc.reference_table.cross_reference_type = XrefType::CrossReferenceTable;
+        assert_eq!(xref_type(&doc), Some("table"));
+        doc.trailer.set("XRefStm", 123);
+        assert_eq!(xref_type(&doc), None);
+        doc.reference_table.cross_reference_type = XrefType::CrossReferenceStream;
+        assert_eq!(xref_type(&doc), Some("stream"));
+    }
 
     fn name(value: &[u8]) -> Object {
         Object::Name(value.to_vec())
