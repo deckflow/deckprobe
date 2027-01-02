@@ -828,6 +828,63 @@ pub fn deep_security_targets() -> &'static [&'static str] {
     ]
 }
 
+/// A signature count comes from declared and present signature parts.
+/// An optional risk assessment must not initiate a scan of every relationship.
+pub fn selected_security_targets(
+    request: &deckprobe_core::ProbeRequest,
+) -> &'static [&'static str] {
+    if request.targets.contains("security.active_content_risk")
+        || package_security_targets()
+            .iter()
+            .any(|t| request.targets.contains(*t))
+    {
+        deep_security_targets()
+    } else {
+        &["security.signature_count", "security.has_javascript"]
+    }
+}
+
+pub fn run_selected_path<R: Read + Seek>(
+    path_id: &str,
+    session: &mut OoxmlSession<R>,
+    context: &ProbeContext,
+    profile: &FormatProfile,
+    request: &deckprobe_core::ProbeRequest,
+) -> Result<Vec<Evidence>> {
+    if path_id == "ooxml.deep_security"
+        && !selected_security_targets(request).contains(&"security.active_content_risk")
+    {
+        let mut output = vec![Evidence::unresolved(
+            "security.has_javascript",
+            deckprobe_core::TargetStatus::Unsupported,
+            path_id,
+        )];
+        if request.targets.contains("security.signature_count")
+            || (request.allow_piggyback
+                && request
+                    .optional_targets
+                    .contains("security.signature_count"))
+        {
+            output.push(signature_evidence(
+                session.signature_part_names(context)?.len(),
+                path_id,
+            ));
+        }
+        return Ok(output);
+    }
+    run_common_path(path_id, session, context, profile)
+}
+
+fn signature_evidence(count: usize, path: &str) -> Evidence {
+    Evidence::resolved(
+        "security.signature_count",
+        json!(count),
+        Confidence::Exact,
+        path,
+        "unique OPC digital-signature XML parts",
+    )
+}
+
 pub fn run_common_path<R: Read + Seek>(
     path_id: &str,
     session: &mut OoxmlSession<R>,
@@ -964,13 +1021,7 @@ pub fn run_common_path<R: Read + Seek>(
         "ooxml.deep_security" => {
             let inventory = session.security_inventory(context)?;
             Ok(vec![
-                Evidence::resolved(
-                    "security.signature_count",
-                    json!(inventory.signature_count),
-                    Confidence::Exact,
-                    path_id,
-                    "unique OPC digital-signature XML parts",
-                ),
+                signature_evidence(inventory.signature_count, path_id),
                 Evidence::unresolved(
                     "security.has_javascript",
                     deckprobe_core::TargetStatus::Unsupported,

@@ -11,8 +11,9 @@ use deckprobe_core::{
 use deckprobe_format_ooxml::tree::{Node, Ns, TreeError, parse_tree};
 use deckprobe_format_ooxml::{
     OoxmlSession, app_properties_targets, common_path_targets, core_properties_targets,
-    count_unique_parts, deep_security_targets, identity_path_evidence, inventory_targets,
-    office_target_specs, package_security_targets, readability_security_targets, run_common_path,
+    count_unique_parts, identity_path_evidence, inventory_targets, office_target_specs,
+    package_security_targets, readability_security_targets, run_selected_path,
+    selected_security_targets,
 };
 use serde_json::json;
 
@@ -309,7 +310,7 @@ impl FormatDriver for PowerPointDriver {
             ),
             PathDescriptor::new(
                 "ooxml.deep_security",
-                deep_security_targets(),
+                selected_security_targets(request),
                 ProbeLevel::Deep,
                 Confidence::Exact,
                 14,
@@ -478,11 +479,12 @@ impl FormatDriver for PowerPointDriver {
                 | "ooxml.readability_security"
                 | "ooxml.package_security"
                 | "ooxml.deep_security" => {
-                    output.extend(run_common_path(
+                    output.extend(run_selected_path(
                         path,
                         session.as_mut().expect("package session"),
                         context,
                         &self.profile,
+                        request,
                     )?);
                 }
                 "powerpoint.profile" => {

@@ -223,3 +223,36 @@ fn incomplete_is_not_zero() {
     let d = package(&["-t", "slide_count"], 4, "9", "", true);
     assert_eq!(d["error"]["code"], "MALFORMED_INPUT");
 }
+
+#[test]
+fn signature_count_leaves_slide_relationships_compressed() {
+    let count = probe(
+        &[
+            "-l",
+            "deep",
+            "-t",
+            "signature_count",
+            "-o",
+            "active_content_risk",
+        ],
+        0,
+    );
+    let risk = probe(
+        &["-l", "deep", "-t", "signature_count,active_content_risk"],
+        0,
+    );
+    assert_eq!(count["results"]["security.signature_count"]["value"], 0);
+    assert!(
+        count["results"]
+            .get("security.active_content_risk")
+            .is_none()
+    );
+    assert!(
+        count["execution"]["actual_cost"]["expanded_bytes"]
+            .as_u64()
+            .unwrap()
+            < risk["execution"]["actual_cost"]["expanded_bytes"]
+                .as_u64()
+                .unwrap()
+    );
+}
