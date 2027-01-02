@@ -344,6 +344,9 @@ impl FormatDriver for PdfDriver {
         request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
+        let wants = |target: &str| {
+            request.targets.contains(target) || plan.piggyback_targets.iter().any(|s| s == target)
+        };
         let needs_document = self.requires_full_input(plan);
         let session = needs_document
             .then(|| PdfSession::open(context, request))
@@ -357,16 +360,7 @@ impl FormatDriver for PdfDriver {
                     let bytes = if let Some(session) = &session {
                         session.bytes.as_slice()
                     } else {
-                        let length = if request.targets.contains("pdf.linearized")
-                            || plan
-                                .piggyback_targets
-                                .iter()
-                                .any(|target| target == "pdf.linearized")
-                        {
-                            8192
-                        } else {
-                            8
-                        };
+                        let length = if wants("pdf.linearized") { 8192 } else { 8 };
                         owned = context.read_prefix(length)?;
                         owned.as_slice()
                     };
@@ -411,23 +405,6 @@ impl FormatDriver for PdfDriver {
                             path,
                             "PDF does not contain Office VBA projects",
                         ),
-                        match document_content_available(&session.document)
-                            .then(|| checked_page_count(&session.document))
-                            .flatten()
-                        {
-                            Some(count) => Evidence::resolved(
-                                "pdf.page_count",
-                                json!(count),
-                                Confidence::Exact,
-                                path,
-                                "PDF page tree",
-                            ),
-                            None => Evidence::unresolved(
-                                "pdf.page_count",
-                                deckprobe_core::TargetStatus::Unknown,
-                                path,
-                            ),
-                        },
                         if encrypted && session.document.catalog().is_err() {
                             Evidence::unresolved(
                                 "pdf.object_count",
@@ -451,9 +428,28 @@ impl FormatDriver for PdfDriver {
                             session.repair_source,
                         ),
                     ]);
-                    if request.targets.contains("pdf.xref_type")
-                        || plan.piggyback_targets.iter().any(|s| s == "pdf.xref_type")
-                    {
+                    if wants("pdf.page_count") || wants("pdf.page_tree_readable") {
+                        output.push(
+                            match document_content_available(&session.document)
+                                .then(|| checked_page_count(&session.document))
+                                .flatten()
+                            {
+                                Some(count) => Evidence::resolved(
+                                    "pdf.page_count",
+                                    json!(count),
+                                    Confidence::Exact,
+                                    path,
+                                    "PDF page tree",
+                                ),
+                                None => Evidence::unresolved(
+                                    "pdf.page_count",
+                                    deckprobe_core::TargetStatus::Unknown,
+                                    path,
+                                ),
+                            },
+                        );
+                    }
+                    if wants("pdf.xref_type") {
                         output.push(match xref_type(&session.document) {
                             Some(kind) => Evidence::resolved(
                                 "pdf.xref_type",
@@ -486,6 +482,9 @@ impl FormatDriver for PdfDriver {
                         ("document.application", b"Producer".as_slice()),
                         ("document.application_version", b"Creator".as_slice()),
                     ] {
+                        if !wants(target) {
+                            continue;
+                        }
                         output.push(
                             match info.as_ref().and_then(|dictionary| {
                                 object_text(&session.document, dictionary.get(key).ok()?)
@@ -510,7 +509,11 @@ impl FormatDriver for PdfDriver {
                 | "pdf.deep_document_features"
                 | "pdf.active_content_assessment" => {
                     let session = session.as_ref().expect("PDF session");
-                    output.extend(feature_evidence(session, request, path));
+                    output.extend(feature_evidence(
+                        &session.document,
+                        request.targets.iter().map(String::as_str),
+                        path,
+                    ));
                 }
                 other => {
                     return Err(DeckProbeError::InvalidRequest(format!(
@@ -802,149 +805,74 @@ struct PdfFeatureScan {
     has_active_media: bool,
 }
 
-fn feature_evidence(session: &PdfSession, request: &ProbeRequest, path: &str) -> Vec<Evidence> {
+fn feature_evidence<'a>(
+    doc: &Document,
+    targets: impl Iterator<Item = &'a str>,
+    path: &str,
+) -> Vec<Evidence> {
+    // Multiple security answers share one object walk. Access, forms,
+    // annotations and XMP do not need the walk at all.
+    let scan = std::cell::LazyCell::new(|| scan_document_features(doc));
+    let available = document_content_available(doc);
     let mut output = Vec::new();
-    if request.targets.contains("security.password_protected") {
-        output.push(password_protection_evidence(&session.document, path));
-    }
-
-    let content_available = document_content_available(&session.document);
-    let scan = content_available.then(|| scan_document_features(&session.document));
-
-    push_optional_evidence(
-        &mut output,
-        request,
-        "security.has_digital_signature",
-        scan.as_ref()
-            .map(|features| json!(features.signature_count > 0)),
-        Confidence::Exact,
-        path,
-        "PDF signature dictionaries; cryptographic validity was not checked",
-    );
-    push_optional_evidence(
-        &mut output,
-        request,
-        "security.has_external_relationships",
-        scan.as_ref()
-            .map(|features| json!(features.has_external_relationships)),
-        Confidence::Exact,
-        path,
-        "PDF external action/file-spec dictionaries; no external resource was fetched",
-    );
-    push_optional_evidence(
-        &mut output,
-        request,
-        "security.has_embedded_files",
-        scan.as_ref()
-            .map(|features| json!(features.has_embedded_files)),
-        Confidence::Exact,
-        path,
-        "PDF EmbeddedFiles name tree, file specifications, and embedded-file streams",
-    );
-    push_optional_evidence(
-        &mut output,
-        request,
-        "security.signature_count",
-        scan.as_ref()
-            .map(|features| json!(features.signature_count)),
-        Confidence::Exact,
-        path,
-        "PDF signature dictionaries; cryptographic validity was not checked",
-    );
-    push_optional_evidence(
-        &mut output,
-        request,
-        "security.has_javascript",
-        scan.as_ref().map(|features| json!(features.has_javascript)),
-        Confidence::Exact,
-        path,
-        "PDF JavaScript action or JavaScript name tree",
-    );
-
-    if request.targets.contains("security.active_content_risk") {
-        output.push(match scan.as_ref() {
-            Some(features) => Evidence::resolved(
-                "security.active_content_risk",
-                active_content_risk(features),
-                Confidence::High,
-                path,
-                "rule: high=JavaScript/Launch; medium=data action/active media; low=external relationship/embedded file",
+    for target in targets {
+        if target == "security.password_protected" {
+            output.push(password_protection_evidence(doc, path));
+            continue;
+        }
+        if !PdfDriver::all_feature_targets().contains(&target) {
+            continue;
+        }
+        let unknown = || Evidence::unresolved(target, deckprobe_core::TargetStatus::Unknown, path);
+        if !available {
+            output.push(unknown());
+            continue;
+        }
+        const SIGNATURE: &str =
+            "PDF signature dictionaries; cryptographic validity was not checked";
+        let (value, source) = match target {
+            "security.has_digital_signature" => (Some(json!(scan.signature_count > 0)), SIGNATURE),
+            "security.signature_count" => (Some(json!(scan.signature_count)), SIGNATURE),
+            "security.has_external_relationships" => (
+                Some(json!(scan.has_external_relationships)),
+                "PDF external action/file-spec dictionaries; no external resource was fetched",
             ),
-            None => Evidence::unresolved(
-                "security.active_content_risk",
-                deckprobe_core::TargetStatus::Unknown,
-                path,
+            "security.has_embedded_files" => (
+                Some(json!(scan.has_embedded_files)),
+                "PDF EmbeddedFiles name tree, file specifications, and embedded-file streams",
             ),
+            "security.has_javascript" => (
+                Some(json!(scan.has_javascript)),
+                "PDF JavaScript action or JavaScript name tree",
+            ),
+            "pdf.attachment_count" => (
+                Some(json!(scan.attachment_count)),
+                "file-specification dictionaries with /EF entries",
+            ),
+            "pdf.annotation_count" => (
+                page_annotation_count(doc).map(|v| json!(v)),
+                "page-tree /Annots arrays",
+            ),
+            "pdf.form_field_count" => (
+                form_field_count(doc).map(|v| json!(v)),
+                "catalog /AcroForm field hierarchy",
+            ),
+            "pdf.has_xmp" => (
+                catalog_has_xmp(doc).map(|v| json!(v)),
+                "catalog /Metadata XML stream",
+            ),
+            "security.active_content_risk" => {
+                output.push(Evidence::resolved(target,active_content_risk(&scan),Confidence::High,path,"rule: high=JavaScript/Launch; medium=data action/active media; low=external relationship/embedded file"));
+                continue;
+            }
+            _ => continue,
+        };
+        output.push(match value {
+            Some(v) => Evidence::resolved(target, v, Confidence::Exact, path, source),
+            None => unknown(),
         });
     }
-
-    let annotation_count = content_available
-        .then(|| page_annotation_count(&session.document))
-        .flatten();
-    push_optional_evidence(
-        &mut output,
-        request,
-        "pdf.annotation_count",
-        annotation_count.map(|value| json!(value)),
-        Confidence::Exact,
-        path,
-        "page-tree /Annots arrays",
-    );
-
-    let form_field_count = content_available
-        .then(|| form_field_count(&session.document))
-        .flatten();
-    push_optional_evidence(
-        &mut output,
-        request,
-        "pdf.form_field_count",
-        form_field_count.map(|value| json!(value)),
-        Confidence::Exact,
-        path,
-        "catalog /AcroForm field hierarchy",
-    );
-    push_optional_evidence(
-        &mut output,
-        request,
-        "pdf.attachment_count",
-        scan.as_ref()
-            .map(|features| json!(features.attachment_count)),
-        Confidence::Exact,
-        path,
-        "file-specification dictionaries with /EF entries",
-    );
-
-    let has_xmp = content_available
-        .then(|| catalog_has_xmp(&session.document))
-        .flatten();
-    push_optional_evidence(
-        &mut output,
-        request,
-        "pdf.has_xmp",
-        has_xmp.map(|value| json!(value)),
-        Confidence::Exact,
-        path,
-        "catalog /Metadata XML stream",
-    );
     output
-}
-
-fn push_optional_evidence(
-    output: &mut Vec<Evidence>,
-    request: &ProbeRequest,
-    target: &str,
-    value: Option<serde_json::Value>,
-    confidence: Confidence,
-    path: &str,
-    source: &str,
-) {
-    if !request.targets.contains(target) {
-        return;
-    }
-    output.push(match value {
-        Some(value) => Evidence::resolved(target, value, confidence, path, source),
-        None => Evidence::unresolved(target, deckprobe_core::TargetStatus::Unknown, path),
-    });
 }
 
 fn password_protection_evidence(document: &Document, path: &str) -> Evidence {
@@ -986,7 +914,12 @@ fn document_content_available(document: &Document) -> bool {
     document.trailer.get(b"Encrypt").is_err() || document.encryption_state.is_some()
 }
 
+#[cfg(test)]
+thread_local!(static OBJECT_SCANS:std::cell::Cell<usize>=const {std::cell::Cell::new(0)});
+
 fn scan_document_features(document: &Document) -> PdfFeatureScan {
+    #[cfg(test)]
+    OBJECT_SCANS.set(OBJECT_SCANS.get() + 1);
     let mut features = PdfFeatureScan::default();
     let mut pending = document.objects.values().collect::<Vec<_>>();
     while let Some(object) = pending.pop() {
@@ -1498,6 +1431,29 @@ mod tests {
         assert_eq!(xref_type(&doc), None);
         doc.reference_table.cross_reference_type = XrefType::CrossReferenceStream;
         assert_eq!(xref_type(&doc), Some("stream"));
+    }
+
+    #[test]
+    fn only_object_features_trigger_a_shared_scan() {
+        let doc = Document::new();
+        OBJECT_SCANS.set(0);
+        feature_evidence(
+            &doc,
+            ["security.password_protected", "pdf.has_xmp"].into_iter(),
+            "test",
+        );
+        assert_eq!(OBJECT_SCANS.get(), 0);
+        feature_evidence(
+            &doc,
+            [
+                "security.has_digital_signature",
+                "pdf.attachment_count",
+                "security.signature_count",
+            ]
+            .into_iter(),
+            "test",
+        );
+        assert_eq!(OBJECT_SCANS.get(), 1);
     }
 
     fn name(value: &[u8]) -> Object {
