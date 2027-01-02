@@ -51,8 +51,6 @@ pub enum PartRead {
 pub struct PartScan<'a, R: Read + Seek> {
     pub session: &'a mut OoxmlSession<R>,
     pub context: &'a ProbeContext,
-    /// Lowercased entry name to the stored name: OPC part names are case-insensitive.
-    entries: HashMap<String, String>,
     issues: Vec<Value>,
     issues_dropped: bool,
     pub stopped: bool,
@@ -63,15 +61,9 @@ pub type RelationshipMap = HashMap<String, Relationship>;
 
 impl<'a, R: Read + Seek> PartScan<'a, R> {
     pub fn new(session: &'a mut OoxmlSession<R>, context: &'a ProbeContext) -> Self {
-        let entries = session
-            .entry_names()
-            .iter()
-            .map(|name| (name.to_ascii_lowercase(), name.clone()))
-            .collect();
         Self {
             session,
             context,
-            entries,
             issues: Vec::new(),
             issues_dropped: false,
             stopped: false,
@@ -119,14 +111,14 @@ impl<'a, R: Read + Seek> PartScan<'a, R> {
     }
 
     pub fn has_part(&self, name: &str) -> bool {
-        self.entries.contains_key(&name.to_ascii_lowercase())
+        self.session.stored_name(name).is_some()
     }
 
     /// The stored spelling of a part name, so keys follow the package.
     pub fn canonical(&self, name: &str) -> String {
-        self.entries
-            .get(&name.to_ascii_lowercase())
-            .cloned()
+        self.session
+            .stored_name(name)
+            .map(str::to_owned)
             .unwrap_or_else(|| clip(name, MAX_PART_NAME_CHARS))
     }
 
@@ -135,7 +127,7 @@ impl<'a, R: Read + Seek> PartScan<'a, R> {
         if self.stopped {
             return Ok(PartRead::Stopped);
         }
-        let Some(stored) = self.entries.get(&name.to_ascii_lowercase()).cloned() else {
+        let Some(stored) = self.session.stored_name(name).map(str::to_owned) else {
             return Ok(PartRead::Missing);
         };
         match self.session.read_text(self.context, &stored) {

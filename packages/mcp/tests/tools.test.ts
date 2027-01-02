@@ -16,7 +16,7 @@ import {
 
 const scratch = mkdtempSync(join(tmpdir(), "deckprobe-mcp-"));
 
-/** A workbook wearing a .docx extension: routed as Word, rejected on verification. */
+/** A workbook wearing a .docx extension exercises the active engine’s detection policy. */
 const RENAMED = join(scratch, "renamed.docx");
 copyFileSync(XLSX_BASIC, RENAMED);
 
@@ -26,7 +26,7 @@ writeFileSync(TRUNCATED, "%PDF-1.7\nnot really a pdf\n");
 let connection: ConnectedClient;
 
 beforeAll(async () => {
-  connection = await connect();
+  connection = await connect({ DECKPROBE_MCP_BIN: process.env.DECKPROBE_MCP_BIN });
 });
 afterAll(async () => {
   await connection.close();
@@ -109,11 +109,43 @@ describe("probe", () => {
     expect(textOf(result)).toContain("list_targets");
   });
 
-  it("reports a container that does not match its extension", async () => {
-    const result = await call("probe", { path: RENAMED });
+  it("handles a renamed workbook according to the advertised detection policy", async () => {
+    const formats = structured(await call("list_formats", {}));
+    const result = await call("probe", { path: RENAMED, targets: ["@header"] });
+    if (formats.detection) {
+      expect(result.isError).toBeFalsy();
+      expect(structured(result)).toMatchObject({
+        driver: { profile: "xlsx" },
+        diagnostics: [{ code: "EXTENSION_MISMATCH" }],
+        results: { "document.extension_matches": { value: false } },
+      });
+    } else {
+      // The pinned npm engine predates content-first detection.
+      expect(result.isError).toBe(true);
+      expect(structured(result)).toMatchObject({ error: { code: "MALFORMED_INPUT" } });
+    }
+  });
+
+  it("asserts the format of a document without forcing a parser", async () => {
+    const result = await call("probe", { path: PDF_MINIMAL, input_format: "xlsx" });
     expect(result.isError).toBe(true);
-    expect(structured(result)).toMatchObject({ error: { code: "MALFORMED_INPUT" } });
-    expect(textOf(result)).toContain("renamed file");
+    expect(structured(result)).toMatchObject({ error: { code: "INVALID_REQUEST" } });
+  });
+
+  it("applies a name check to each file of a batch on compatible engines", async () => {
+    if (!structured(await call("list_formats", {})).detection) return;
+    const result = await call("probe_batch", {
+      paths: [RENAMED, XLSX_BASIC],
+      input_format: "xlsx",
+      require_extension_match: true,
+      targets: ["sheet_count"],
+    });
+    expect(structured(result)).toMatchObject({
+      reports: [
+        { report: { error: { code: "INVALID_REQUEST" } } },
+        { report: { driver: { profile: "xlsx" }, values: { "excel.sheet_count": 3 } } },
+      ],
+    });
   });
 
   it("reports a damaged document", async () => {

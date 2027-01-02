@@ -367,7 +367,7 @@ Runtime dependency count: **3** (`@modelcontextprotocol/server`, `zod`,
   transport against committed fixtures — golden assertions on
   `structuredContent` (deterministic by upstream design: no `elapsed_ms`
   without `--telemetry`), error mapping for a corrupt PDF (exit 4) and an
-  extension-mismatch file (`MALFORMED_INPUT`), discovery caching, batch
+  extension-mismatch file (`EXTENSION_MISMATCH` on content-first engines), discovery caching, batch
   ordering with an embedded per-record error.
 - **E2E** (`stdio.e2e.test.ts`): build, spawn `dist/main.js`, initialize,
   list tools, call `probe` on a fixture — the exact path every client takes.

@@ -101,6 +101,8 @@ try {
       [new Blob([bytes]), { ...options, name: "minimal.pdf" }],
       [bytes.buffer.slice(0), { ...options, name: "minimal.pdf" }],
       [bytes, { ...options, name: "minimal.pdf" }],
+      [bytes, options],
+      [new File([bytes], "minimal.pptx"), options],
     ]) {
       directReports.push(await main.probe(input, callOptions));
     }
@@ -122,6 +124,8 @@ try {
     const workerReports = await Promise.all([
       worker.probe(new File([bytes], "minimal.pdf"), options),
       worker.probe(new Blob([bytes]), { ...options, name: "minimal.pdf" }),
+      worker.probe(new Blob([bytes]), options),
+      worker.probe(new File([bytes], "minimal.docx"), options),
     ]);
 
     let workerTypeError;
@@ -161,7 +165,11 @@ try {
   assert.equal(outcome.workerTypeError?.name, "TypeError");
   assert.match(outcome.terminatedError?.message ?? "", /terminated/);
   assert.equal(outcome.malformed.status, "error");
-  assert.equal(outcome.malformed.error.code, "MALFORMED_INPUT");
+  assert.equal(outcome.malformed.error.code, "UNSUPPORTED_FORMAT");
+  for (const reports of [outcome.directReports, outcome.workerReports]) {
+    assert.equal(reports.at(-2).diagnostics[0].code, "EXTENSION_MISSING");
+    assert.equal(reports.at(-1).diagnostics[0].code, "EXTENSION_MISMATCH");
+  }
 
   const validate = new Ajv2020({ allErrors: true, strict: false }).compile(outcome.schema);
   for (const report of [...outcome.directReports, ...outcome.workerReports, outcome.malformed]) {

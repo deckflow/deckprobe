@@ -32,6 +32,7 @@ export function nativeArgs(file: string, options: ProbeCallOptions, maxInputByte
   for (const [key, value] of Object.entries(options.targetConfidence ?? {})) add("--target-confidence", `${key}=${value}`);
   for (const [key, value] of Object.entries(options.formatOptions ?? {})) add("--format-option", `${key}=${value}`);
   add("--input-format", options.inputFormat);
+  if (options.requireExtensionMatch) args.push("--require-extension-match");
   if (options.allowPiggyback === false) args.push("--no-piggyback");
   if (options.planOnly) args.push("--plan-only");
   if (options.telemetry) args.push("--telemetry");
@@ -57,7 +58,7 @@ export async function boundedProbeFile(file: string, options: ProbeCallOptions, 
   if (active >= maxConcurrency) return runtimeError("BUDGET_EXCEEDED", "Preflight concurrency limit reached");
   const deadline = performance.timeOrigin + start + deadlineMs;
   const request = { ...options, budget: { ...options.budget, timeoutMs: Math.min(options.budget?.timeoutMs ?? 1000, deadlineMs) } };
-  // name changes routing in the bytes API; use that backend when an override is supplied.
+  // The bytes API can override the display name used to check the extension.
   const binary = runtime.backend === "wasm-worker" || options.name !== undefined ? undefined : nativeBinary();
   if (runtime.backend === "native" && !binary) return runtimeError("INVALID_REQUEST", "Same-version native backend unavailable (name overrides require wasm-worker)", 1);
   active++;

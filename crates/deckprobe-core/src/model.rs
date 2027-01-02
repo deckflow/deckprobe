@@ -172,6 +172,8 @@ pub struct ProbeOptions {
     pub allow_piggyback: bool,
     pub format_options: BTreeMap<String, String>,
     pub input_format: Option<String>,
+    /// Enforce naming policy after identification. Never routes by name.
+    pub require_extension_match: bool,
     pub plan_only: bool,
     pub telemetry: bool,
     pub budget: BudgetOverrides,
@@ -188,10 +190,26 @@ impl Default for ProbeOptions {
             allow_piggyback: true,
             format_options: BTreeMap::new(),
             input_format: None,
+            require_extension_match: false,
             plan_only: false,
             telemetry: false,
             budget: BudgetOverrides::default(),
         }
+    }
+}
+
+/// Maximum automatic physical read for a metadata plan requiring the full source.
+pub const AUTO_READ_LIMIT: u64 = 128 * 1024 * 1024;
+
+impl ProbeOptions {
+    /// Transport guard before target planning. Engine reads remain separately bounded.
+    pub fn buffer_limit(&self, pdf_candidate: bool) -> u64 {
+        self.budget
+            .max_physical_bytes
+            .unwrap_or_else(|| match self.level {
+                ProbeLevel::Metadata if pdf_candidate => AUTO_READ_LIMIT,
+                _ => Budget::for_level(self.level).max_physical_bytes,
+            })
     }
 }
 
@@ -395,7 +413,7 @@ pub fn common_target_specs() -> Vec<TargetSpec> {
         ),
         TargetSpec::new(
             "document.format_profile",
-            "Detected suffix/profile",
+            "Content-detected format profile",
             "string",
             Common,
             Header,
@@ -423,7 +441,7 @@ pub fn common_target_specs() -> Vec<TargetSpec> {
         ),
         TargetSpec::new(
             "document.extension_matches",
-            "Extension matches detected format",
+            "Supplied extension is compatible with the content profile (false if absent)",
             "bool",
             Common,
             Header,

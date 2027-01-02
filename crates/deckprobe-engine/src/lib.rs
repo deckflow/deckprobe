@@ -8,12 +8,15 @@ use deckprobe_core::{
 };
 use deckprobe_format_excel::ExcelDriver;
 use deckprobe_format_iwork::{IworkDriver, IworkKind};
-use deckprobe_format_office_legacy::{OfficeLegacyDriver, profile_for_extension};
+use deckprobe_format_office_legacy::OfficeLegacyDriver;
 use deckprobe_format_pdf::PdfDriver;
 use deckprobe_format_powerpoint::PowerPointDriver;
 use deckprobe_format_word::WordDriver;
 use serde::Serialize;
 use serde_json::{Value, json};
+
+mod detect;
+pub use detect::detect_driver;
 
 pub const SCHEMA_VERSION: u32 = 2;
 pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -24,12 +27,22 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
     options.budget.apply_to(&mut budget);
     let mut context = ProbeContext::new(source, budget)?;
     let driver = detect_driver(&mut context)?;
+    context.check_time()?;
+    let extension_notice = detect::extension_diagnostic(&context, driver.profile());
+    if options.require_extension_match
+        && let Some(notice) = &extension_notice
+    {
+        return Err(DeckProbeError::InvalidRequest(format!(
+            "--require-extension-match: {}",
+            notice.message
+        )));
+    }
 
     if let Some(forced) = &options.input_format {
         let normalized = forced.to_ascii_lowercase();
         if !forced_format_matches(&normalized, &*driver) {
             return Err(DeckProbeError::InvalidRequest(format!(
-                "forced format {forced} does not match detected {}/{}",
+                "requested format {forced} does not match detected {}/{}",
                 driver.id(),
                 driver.profile().profile
             )));
@@ -64,14 +77,28 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
         allow_piggyback: options.allow_piggyback,
         format_options: resolve_format_options(&options.format_options, &*driver)?,
     };
+    if driver.id() == "powerpoint"
+        && !request.format_options.contains_key("powerpoint.slides")
+        && !request.targets.is_disjoint(&driver.explicit_targets())
+    {
+        return Err(DeckProbeError::InvalidRequest(
+            "select slides with --slides 1, --slides 1-3 or --slides all (SDK: powerpoint.slides)"
+                .into(),
+        ));
+    }
     driver.validate_options(&request)?;
     let paths = driver.paths(&request)?;
-    let plan = plan_paths(&request, &paths)?;
+    let mut plan = plan_paths(&request, &paths)?;
 
+    let budget_notice = if !options.plan_only && driver.requires_full_input(&plan) {
+        context.reserve_full_input(&options)?
+    } else {
+        None
+    };
     let evidence = if options.plan_only {
         Vec::new()
     } else {
-        driver.execute(&mut context, &request, &plan)?
+        driver.execute_adaptive(&mut context, &request, &mut plan)?
     };
     let displayed_targets = request
         .targets
@@ -79,7 +106,7 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
         .chain(plan.piggyback_targets.iter())
         .cloned()
         .collect::<BTreeSet<_>>();
-    let (results, diagnostics, unresolved_targets) = merge_results(
+    let (results, mut diagnostics, unresolved_targets) = merge_results(
         &displayed_targets,
         &plan.unresolved_targets,
         evidence,
@@ -87,6 +114,8 @@ pub fn probe(source: Arc<dyn ProbeSource>, options: ProbeOptions) -> Result<Prob
         &request,
         &driver.explicit_targets(),
     );
+    diagnostics.extend(extension_notice);
+    diagnostics.extend(budget_notice);
     let status = if !options.plan_only && !unresolved_targets.is_empty() {
         "partial"
     } else {
@@ -164,6 +193,12 @@ pub fn formats_report() -> Value {
         "schema_version": SCHEMA_VERSION,
         "tool_version": TOOL_VERSION,
         "status": "ok",
+        "detection": {
+            "policy": "content_first",
+            "extension_required": false,
+            "extension_diagnostics": ["EXTENSION_MISSING","EXTENSION_MISMATCH"],
+            "conflicting_roots": "reject"
+        },
         "formats": [
             {"driver": "pdf", "profiles": ["pdf"], "support": "2.0"},
             {"driver": "word", "profiles": ["docx", "docm", "dotx", "dotm"], "support": "2.0"},
@@ -197,6 +232,7 @@ pub fn targets_report(format: &str) -> Result<Value> {
     for (alias, target) in aliases {
         aliases_by_target.entry(target).or_default().push(alias);
     }
+    let explicit = driver.explicit_targets();
     let targets = specs
         .iter()
         .map(|spec| {
@@ -206,6 +242,23 @@ pub fn targets_report(format: &str) -> Result<Value> {
                 "aliases".to_owned(),
                 json!(aliases_by_target.get(&spec.id).cloned().unwrap_or_default()),
             );
+            let scope = match spec.id.as_str() {
+                "powerpoint.slide_summary" => "content",
+                "powerpoint.slide_objects"
+                | "powerpoint.slide_motion"
+                | "word.drawing_objects"
+                | "excel.drawing_objects" => "object",
+                _ => "document",
+            };
+            object.insert("query_scope".into(), json!(scope));
+            object.insert("explicit_only".into(), json!(explicit.contains(&spec.id)));
+            if driver.id() == "powerpoint" && explicit.contains(&spec.id) {
+                object.insert("required_options".into(), json!(["powerpoint.slides"]));
+                object.insert(
+                    "example_args".into(),
+                    json!(["-t", spec.id, "--slides", "1"]),
+                );
+            }
             object.insert("schema".to_owned(), target_value_schema(&spec.value_type));
             object.insert(
                 "cost_class".to_owned(),
@@ -320,6 +373,7 @@ pub fn error_code(error: &DeckProbeError) -> &'static str {
     match error {
         DeckProbeError::Io(_) => "SOURCE_IO",
         DeckProbeError::BudgetExceeded(_) => "BUDGET_EXCEEDED",
+        DeckProbeError::OfficeLockFile => "OFFICE_LOCK_FILE",
         DeckProbeError::UnsupportedFormat(_) => "UNSUPPORTED_FORMAT",
         DeckProbeError::UnsupportedTarget(_) => "UNSUPPORTED_TARGET",
         DeckProbeError::InvalidRequest(_) => "INVALID_REQUEST",
@@ -332,71 +386,10 @@ pub fn error_exit_code(error: &DeckProbeError) -> u8 {
     match error {
         DeckProbeError::InvalidRequest(_) | DeckProbeError::UnsupportedTarget(_) => 1,
         DeckProbeError::Io(_) => 2,
-        DeckProbeError::UnsupportedFormat(_) => 3,
+        DeckProbeError::UnsupportedFormat(_) | DeckProbeError::OfficeLockFile => 3,
         DeckProbeError::MalformedInput(_) | DeckProbeError::BudgetExceeded(_) => 4,
         DeckProbeError::Parser(_) => 6,
     }
-}
-
-pub fn detect_driver(context: &mut ProbeContext) -> Result<Box<dyn FormatDriver>> {
-    let extension = context.extension().ok_or_else(|| {
-        DeckProbeError::UnsupportedFormat("input filename has no extension".to_owned())
-    })?;
-    let signature = context.read_prefix(8)?;
-    let is_pdf = signature.starts_with(b"%PDF-");
-    let is_zip = matches!(
-        signature.get(..4),
-        Some(b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08")
-    );
-    let is_cfb = signature == [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-
-    let mismatch = |expected: &str| {
-        DeckProbeError::MalformedInput(format!(
-            ".{extension} input does not contain the expected {expected} container"
-        ))
-    };
-    Ok(match extension.as_str() {
-        "pdf" if is_pdf => Box::new(PdfDriver::new()),
-        "pdf" => return Err(mismatch("PDF")),
-        "doc" | "dot" | "xls" | "xlt" | "ppt" | "pps" | "pot" if is_cfb => Box::new(
-            OfficeLegacyDriver::new(profile_for_extension(Some(&extension))),
-        ),
-        "doc" | "dot" | "xls" | "xlt" | "ppt" | "pps" | "pot" => {
-            return Err(mismatch("CFB/OLE"));
-        }
-        "docx" | "docm" | "dotx" | "dotm" | "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "pptx"
-        | "pptm" | "ppsx" | "ppsm" | "potx" | "potm"
-            if is_cfb =>
-        {
-            Box::new(OfficeLegacyDriver::new(
-                deckprobe_format_office_legacy::ENCRYPTED_OOXML,
-            ))
-        }
-        "docx" if is_zip => Box::new(WordDriver::new(deckprobe_format_ooxml::DOCX)),
-        "docm" if is_zip => Box::new(WordDriver::new(deckprobe_format_ooxml::DOCM)),
-        "dotx" if is_zip => Box::new(WordDriver::new(deckprobe_format_ooxml::DOTX)),
-        "dotm" if is_zip => Box::new(WordDriver::new(deckprobe_format_ooxml::DOTM)),
-        "xlsx" if is_zip => Box::new(ExcelDriver::new(deckprobe_format_ooxml::XLSX)),
-        "xlsm" if is_zip => Box::new(ExcelDriver::new(deckprobe_format_ooxml::XLSM)),
-        "xltx" if is_zip => Box::new(ExcelDriver::new(deckprobe_format_ooxml::XLTX)),
-        "xltm" if is_zip => Box::new(ExcelDriver::new(deckprobe_format_ooxml::XLTM)),
-        "xlsb" if is_zip => Box::new(ExcelDriver::new(deckprobe_format_ooxml::XLSB)),
-        "pptx" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::PPTX)),
-        "pptm" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::PPTM)),
-        "ppsx" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::PPSX)),
-        "ppsm" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::PPSM)),
-        "potx" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::POTX)),
-        "potm" if is_zip => Box::new(PowerPointDriver::new(deckprobe_format_ooxml::POTM)),
-        "key" if is_zip => Box::new(IworkDriver::open(context, IworkKind::Keynote)?),
-        "numbers" if is_zip => Box::new(IworkDriver::open(context, IworkKind::Numbers)?),
-        "pages" if is_zip => Box::new(IworkDriver::open(context, IworkKind::Pages)?),
-        "key" | "numbers" | "pages" => return Err(mismatch("ZIP/IWA")),
-        "docx" | "docm" | "dotx" | "dotm" | "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "pptx"
-        | "pptm" | "ppsx" | "ppsm" | "potx" | "potm" => {
-            return Err(mismatch("ZIP/OPC or encrypted CFB"));
-        }
-        _ => return Err(DeckProbeError::UnsupportedFormat(format!(".{extension}"))),
-    })
 }
 
 pub fn driver_for_name(name: &str) -> Result<Box<dyn FormatDriver>> {
@@ -421,13 +414,16 @@ pub fn driver_for_name(name: &str) -> Result<Box<dyn FormatDriver>> {
         "keynote" | "key" => Box::new(IworkDriver::new(IworkKind::Keynote)),
         "numbers" => Box::new(IworkDriver::new(IworkKind::Numbers)),
         "pages" => Box::new(IworkDriver::new(IworkKind::Pages)),
-        "legacy" | "ppt" => Box::new(OfficeLegacyDriver::new(
+        "encrypted-ooxml" => Box::new(OfficeLegacyDriver::new(
+            deckprobe_format_office_legacy::ENCRYPTED_OOXML,
+        )),
+        "legacy" | "ppt" | "pps" | "pot" => Box::new(OfficeLegacyDriver::new(
             deckprobe_format_office_legacy::LEGACY_PPT,
         )),
-        "doc" => Box::new(OfficeLegacyDriver::new(
+        "doc" | "dot" => Box::new(OfficeLegacyDriver::new(
             deckprobe_format_office_legacy::LEGACY_DOC,
         )),
-        "xls" => Box::new(OfficeLegacyDriver::new(
+        "xls" | "xlt" => Box::new(OfficeLegacyDriver::new(
             deckprobe_format_office_legacy::LEGACY_XLS,
         )),
         _ => return Err(DeckProbeError::UnsupportedFormat(name)),
@@ -852,6 +848,20 @@ fn merge_results(
             .iter()
             .filter(|(target, _)| request.targets.contains(*target))
         {
+            // Keep usable rows, but never present a truncated summary as a
+            // complete answer to a counting question.
+            if target == "powerpoint.slide_summary"
+                && let Some(value) = &result.value
+            {
+                let missing = !value["selection"]["unavailable"].is_null();
+                if missing {
+                    diagnostics.push(Diagnostic{level:"warning".into(),code:"SLIDES_UNAVAILABLE".into(),message:"requested range exceeds the presentation; inspect selection.unavailable".into()});
+                }
+                if missing || value["complete"] != true {
+                    unsatisfied.push(target.clone());
+                    continue;
+                }
+            }
             let minimum_confidence = request.minimum_confidence_for(target);
             let has_value = matches!(
                 result.status,

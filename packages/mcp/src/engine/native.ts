@@ -49,6 +49,13 @@ class Semaphore {
 export function probeArgs(request: ProbeRequest): string[] {
   const args: string[] = [];
   for (const target of request.targets ?? []) args.push(`--targets=${target}`);
+  if (request.slides) {
+    if (!request.targets) args.push("--targets=slide_summary");
+    args.push(`--format-option=powerpoint.slides=${request.slides}`);
+  }
+  for (const target of request.optional_targets ?? []) args.push(`--optional-targets=${target}`);
+  if (request.input_format) args.push(`--input-format=${request.input_format}`);
+  if (request.require_extension_match) args.push("--require-extension-match");
   if (request.level) args.push(`--probe-level=${request.level}`);
   if (request.min_confidence) args.push(`--minimum-confidence=${request.min_confidence}`);
   for (const [target, confidence] of Object.entries(request.target_confidence ?? {})) {

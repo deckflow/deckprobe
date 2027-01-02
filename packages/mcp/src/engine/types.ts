@@ -15,6 +15,10 @@ export interface Budget {
  */
 export interface ProbeRequest {
   targets?: string[] | undefined;
+  slides?: string | undefined;
+  input_format?: string | undefined;
+  require_extension_match?: boolean | undefined;
+  optional_targets?: string[] | undefined;
   level?: ProbeLevel | undefined;
   min_confidence?: Confidence | undefined;
   target_confidence?: Record<string, Confidence> | undefined;

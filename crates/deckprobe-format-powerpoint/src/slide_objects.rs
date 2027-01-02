@@ -16,7 +16,8 @@ use std::rc::Rc;
 use deckprobe_core::{DeckProbeError, ProbeContext, ProbeRequest, Result};
 use deckprobe_format_ooxml::drawings::{MAX_OUTPUT_BYTES, OutputBudget};
 use deckprobe_format_ooxml::tree::{
-    Node, Ns, TreeError, alternate_branch, clip, integer, is_false, is_true, parse_tree,
+    Node, Ns, TreeError, alternate_branch, clip, integer, is_false, is_true, parse_projected,
+    parse_tree,
 };
 use deckprobe_format_ooxml::{
     OoxmlSession, Relationship, parse_relationships, relationships_part_name, resolve_part_target,
@@ -25,6 +26,8 @@ use serde_json::{Map, Value, json};
 
 use crate::slide_motion;
 
+pub const SUMMARY: &str = "powerpoint.slide_summary";
+pub const VISIBILITY: &str = "powerpoint.hidden_slide_count";
 pub const TARGET: &str = "powerpoint.slide_objects";
 pub const SLIDES_OPTION: &str = "powerpoint.slides";
 pub const PREVIEW_OPTION: &str = "powerpoint.text_preview_chars";
@@ -40,6 +43,8 @@ const PRESENTATION_PART: &str = "ppt/presentation.xml";
 /// Which inventory a scan produces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    Summary,
+    Visibility,
     Objects,
     Motion,
 }
@@ -47,6 +52,8 @@ pub enum Mode {
 impl Mode {
     pub fn target(self) -> &'static str {
         match self {
+            Self::Summary => SUMMARY,
+            Self::Visibility => VISIBILITY,
             Self::Objects => TARGET,
             Self::Motion => slide_motion::TARGET,
         }
@@ -129,11 +136,15 @@ pub fn inventory<R: Read + Seek>(
     mode: Mode,
 ) -> Result<Value> {
     let target = mode.target();
-    let requested = request.format_options.get(SLIDES_OPTION).ok_or_else(|| {
+    let requested = if mode == Mode::Visibility {
+        "all"
+    } else {
+        request.format_options.get(SLIDES_OPTION).ok_or_else(|| {
         DeckProbeError::InvalidRequest(format!(
             "{target} reads only the slides you choose: add -O slides=N, -O slides=N-M or -O slides=all"
         ))
-    })?;
+    })?.as_str()
+    };
     let selection = Selection::parse(requested).ok_or_else(|| {
         DeckProbeError::InvalidRequest(format!("invalid {SLIDES_OPTION}: {requested}"))
     })?;
@@ -143,19 +154,13 @@ pub fn inventory<R: Read + Seek>(
             .get(PREVIEW_OPTION)
             .and_then(|value| parse_preview_chars(value))
             .unwrap_or(0),
-        Mode::Motion => 0,
+        Mode::Motion | Mode::Visibility | Mode::Summary => 0,
     };
 
-    let entries = session
-        .entry_names()
-        .iter()
-        .map(|name| (name.to_ascii_lowercase(), name.clone()))
-        .collect::<HashMap<_, _>>();
     let mut scan = Scan {
         session,
         context,
         mode,
-        entries,
         issues: Vec::new(),
         issues_dropped: false,
         stopped: false,
@@ -181,17 +186,23 @@ pub fn inventory<R: Read + Seek>(
             return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
         }
     };
-    let presentation = match parse_tree(&presentation, &mut || time_left(context)) {
-        Ok(tree) => tree,
-        Err(TreeError::Budget(message)) => {
-            scan.stop(message);
-            return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
-        }
-        Err(error) => {
-            scan.issue(error.code(), error.message(), None, Some(PRESENTATION_PART));
-            return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
-        }
-    };
+    let presentation =
+        match super::presentation_tree(&presentation, true, &mut || time_left(context)) {
+            Ok((tree, _)) => tree,
+            Err(TreeError::Budget(message)) => {
+                scan.stop(message);
+                return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
+            }
+            Err(error) => {
+                scan.issue(error.code(), error.message(), None, Some(PRESENTATION_PART));
+                return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
+            }
+        };
+    if !presentation.is(Ns::P, "presentation") {
+        return Err(DeckProbeError::MalformedInput(
+            "expected presentation root".into(),
+        ));
+    }
     let presentation_rels = relationship_map(
         scan.relationships(PRESENTATION_PART, None, true)?
             .unwrap_or_default(),
@@ -267,7 +278,7 @@ fn time_left(context: &ProbeContext) -> Option<String> {
 }
 
 enum PartRead {
-    Text(String),
+    Text(std::sync::Arc<String>),
     Missing,
     Stopped,
 }
@@ -347,8 +358,6 @@ struct Scan<'a, R: Read + Seek> {
     session: &'a mut OoxmlSession<R>,
     context: &'a ProbeContext,
     mode: Mode,
-    /// Lowercased entry name to the stored name: OPC part names are case-insensitive.
-    entries: HashMap<String, String>,
     issues: Vec<Value>,
     issues_dropped: bool,
     stopped: bool,
@@ -368,6 +377,7 @@ struct SlideState<'s> {
     layout: Option<String>,
     seen_ids: HashMap<String, u32>,
     ordinal: u32,
+    counts: std::collections::BTreeMap<String, usize>,
     objects: Vec<Value>,
     complete: bool,
 }
@@ -423,9 +433,9 @@ impl<R: Read + Seek> Scan<'_, R> {
 
     /// The stored spelling of a part name, so keys follow the package.
     fn canonical(&self, name: &str) -> String {
-        self.entries
-            .get(&name.to_ascii_lowercase())
-            .cloned()
+        self.session
+            .stored_name(name)
+            .map(str::to_owned)
             .unwrap_or_else(|| clip(name, 2_048))
     }
 
@@ -433,10 +443,10 @@ impl<R: Read + Seek> Scan<'_, R> {
         if self.stopped {
             return Ok(PartRead::Stopped);
         }
-        let Some(stored) = self.entries.get(&name.to_ascii_lowercase()).cloned() else {
+        let Some(stored) = self.session.stored_name(name).map(str::to_owned) else {
             return Ok(PartRead::Missing);
         };
-        match self.session.read_text(self.context, &stored) {
+        match self.session.read_shared(self.context, &stored) {
             Ok(Some(text)) => Ok(PartRead::Text(text)),
             Ok(None) => Ok(PartRead::Missing),
             Err(DeckProbeError::BudgetExceeded(message)) => {
@@ -488,6 +498,7 @@ impl<R: Read + Seek> Scan<'_, R> {
         record.insert("part".to_owned(), json!(part));
         record.insert("hidden".to_owned(), Value::Null);
         match self.mode {
+            Mode::Summary | Mode::Visibility => {}
             Mode::Objects => {
                 record.insert("layout_part".to_owned(), Value::Null);
                 record.insert("object_count".to_owned(), json!(0));
@@ -513,7 +524,7 @@ impl<R: Read + Seek> Scan<'_, R> {
     ) -> Result<Value> {
         let relationship = relationship_id
             .and_then(|id| presentation_rels.get(id))
-            .filter(|relationship| !relationship.external);
+            .filter(|relationship| !relationship.external && relationship.role() == "slide");
         let Some(relationship) = relationship else {
             self.issue(
                 "missing_relationship",
@@ -549,7 +560,28 @@ impl<R: Read + Seek> Scan<'_, R> {
             }
         };
         let context = self.context;
-        let tree = match parse_tree(&xml, &mut || time_left(context)) {
+        // Visibility uses the root only. Summary needs object kinds and
+        // media markers, but never rich text, transforms or animation data.
+        let parsed = match self.mode {
+            Mode::Visibility => parse_projected(&xml, &mut || time_left(context), |_, _, _| false),
+            Mode::Summary => {
+                parse_projected(&xml, &mut || time_left(context), |parents, ns, name| {
+                    if parents.len() == 1 {
+                        return ns == Ns::P && name == b"cSld";
+                    }
+                    if parents.last().is_some_and(|n| n.is(Ns::A, "graphicData")) {
+                        return false;
+                    }
+                    !(ns == Ns::P
+                        && matches!(
+                            name,
+                            b"txBody" | b"spPr" | b"grpSpPr" | b"blipFill" | b"style"
+                        ))
+                })
+            }
+            Mode::Objects | Mode::Motion => parse_tree(&xml, &mut || time_left(context)),
+        };
+        let tree = match parsed {
             Ok(tree) => tree,
             Err(TreeError::Budget(message)) => {
                 self.stop(message);
@@ -572,6 +604,19 @@ impl<R: Read + Seek> Scan<'_, R> {
             }
         };
         drop(xml);
+        if !tree.is(Ns::P, "sld")
+            || tree
+                .attr("show")
+                .is_some_and(|v| !is_true(v) && !is_false(v))
+        {
+            self.issue(
+                "invalid_slide",
+                "invalid slide root or visibility",
+                Some(index),
+                Some(&part),
+            );
+            return Ok(self.empty_slide(record, Some(&part)));
+        }
         let mut record = record;
         record.insert("part".to_owned(), json!(part));
         record.insert(
@@ -579,6 +624,10 @@ impl<R: Read + Seek> Scan<'_, R> {
             json!(tree.attr("show").is_some_and(is_false)),
         );
 
+        if self.mode == Mode::Visibility {
+            record.insert("complete".into(), json!(true));
+            return Ok(Value::Object(record));
+        }
         if self.mode == Mode::Motion {
             let mut issues = Vec::new();
             let complete = slide_motion::analyze(
@@ -599,7 +648,12 @@ impl<R: Read + Seek> Scan<'_, R> {
             return Ok(Value::Object(record));
         }
 
-        let Some(relationships) = self.relationships(&part, Some(index), true)? else {
+        let rels = if self.mode == Mode::Summary {
+            Some(Vec::new())
+        } else {
+            self.relationships(&part, Some(index), true)?
+        };
+        let Some(relationships) = rels else {
             self.issue(
                 "not_scanned",
                 "the scan stopped before the slide's relationships",
@@ -623,6 +677,7 @@ impl<R: Read + Seek> Scan<'_, R> {
             layout,
             seen_ids: HashMap::new(),
             ordinal: 0,
+            counts: Default::default(),
             objects: Vec::new(),
             complete: true,
         };
@@ -631,6 +686,22 @@ impl<R: Read + Seek> Scan<'_, R> {
             .and_then(|common| common.child(Ns::P, "spTree"))
         {
             self.walk(&mut state, tree_root, None, 0)?;
+        } else {
+            self.issue(
+                "missing_shape_tree",
+                "no slide shape tree",
+                Some(index),
+                Some(&part),
+            );
+            state.complete = false;
+        }
+        if self.mode == Mode::Summary {
+            record.remove("layout_part");
+            record.insert("complete".into(), json!(state.complete));
+            if state.complete {
+                insert_counts(&mut record, &state.counts);
+            }
+            return Ok(Value::Object(record));
         }
         let complete = state.complete;
         let objects = state.objects;
@@ -672,7 +743,16 @@ impl<R: Read + Seek> Scan<'_, R> {
                 state.complete = false;
                 return Ok(());
             }
-            let key = self.object(state, node, parent_key, depth, z_order)?;
+            let key = if self.mode == Mode::Summary {
+                let app = non_visual_properties(node).and_then(|n| n.child_named("nvPr"));
+                *state
+                    .counts
+                    .entry(object_kind(node, app).into())
+                    .or_default() += 1;
+                String::new()
+            } else {
+                self.object(state, node, parent_key, depth, z_order)?
+            };
             if node.is(Ns::P, "grpSp") {
                 if depth + 1 >= MAX_DEPTH {
                     if !drawing_children(node).is_empty() {
@@ -899,7 +979,7 @@ impl<R: Read + Seek> Scan<'_, R> {
             }),
             Some(relationship) => {
                 let part = resolve_part_target(state.part, &relationship.target);
-                let missing = !self.entries.contains_key(&part.to_ascii_lowercase());
+                let missing = self.session.stored_name(&part).is_none();
                 json!({
                     "rel_id": shown,
                     "attribute": attribute,
@@ -1043,6 +1123,8 @@ impl<R: Read + Seek> Scan<'_, R> {
         value.insert(
             "limits".to_owned(),
             match self.mode {
+                Mode::Summary => json!({"max_objects":MAX_OBJECTS,"max_depth":MAX_DEPTH}),
+                Mode::Visibility => json!({}),
                 Mode::Objects => json!({
                     "max_objects": MAX_OBJECTS,
                     "max_depth": MAX_DEPTH,
@@ -1061,6 +1143,62 @@ impl<R: Read + Seek> Scan<'_, R> {
         value.insert("issues".to_owned(), Value::Array(self.issues));
         Value::Object(value)
     }
+}
+
+/// Project a bounded summary without cloning the object payload.
+pub fn summarize(inventory: &Value) -> Value {
+    let mut summary = Map::new();
+    for field in [
+        "scope",
+        "slide_count",
+        "selection",
+        "limits",
+        "complete",
+        "issues",
+    ] {
+        summary.insert(field.into(), inventory[field].clone());
+    }
+    let slides = inventory["slides"]
+        .as_array()
+        .expect("inventory slides")
+        .iter()
+        .map(|slide| {
+            let mut record = Map::new();
+            for field in ["index", "slide_id", "part", "hidden", "complete"] {
+                record.insert(field.into(), slide[field].clone());
+            }
+            if slide["complete"] == true {
+                let mut counts = std::collections::BTreeMap::new();
+                for item in slide["objects"].as_array().expect("inventory objects") {
+                    *counts
+                        .entry(item["kind"].as_str().unwrap_or("unknown").to_owned())
+                        .or_default() += 1;
+                }
+                insert_counts(&mut record, &counts);
+            }
+            Value::Object(record)
+        })
+        .collect();
+    summary.insert("slides".into(), Value::Array(slides));
+    Value::Object(summary)
+}
+
+fn insert_counts(
+    record: &mut Map<String, Value>,
+    counts: &std::collections::BTreeMap<String, usize>,
+) {
+    record.insert("object_count".into(), json!(counts.values().sum::<usize>()));
+    for (field, kind) in [
+        ("image_count", "picture"),
+        ("table_count", "table"),
+        ("chart_count", "chart"),
+    ] {
+        record.insert(
+            field.into(),
+            json!(counts.get(kind).copied().unwrap_or_default()),
+        );
+    }
+    record.insert("by_kind".into(), json!(counts));
 }
 
 pub(crate) fn non_visual_properties(node: &Node) -> Option<&Node> {

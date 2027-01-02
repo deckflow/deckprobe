@@ -212,10 +212,12 @@ or a compiled `WebAssembly.Module` (`InitInput`). Use the `Response` or bytes
 form when a CDN origin, a sub-path deployment, or a strict CSP makes the
 default relative URL wrong.
 
-`Uint8Array`, `ArrayBuffer`, and `Blob` inputs require `options.name` with a
-filename extension. `File` inputs use `File.name` automatically. Successful and
-partial probes return the same schema-v2 report as the native CLI; recognized
-probe failures return the schema-v2 error envelope.
+`Uint8Array`, `ArrayBuffer`, and `Blob` inputs accept an optional `options.name`.
+`File` inputs use `File.name` by default. The engine selects a profile from the
+contents. Check `driver.profile` and the `EXTENSION_MISSING` or `EXTENSION_MISMATCH`
+diagnostics. Set `requireExtensionMatch: true` to reject an absent or conflicting
+suffix, or `inputFormat: "pdf"` to assert a format. Successful, partial and error
+reports use the native CLI's schema-v2 envelope.
 
 A `status` of `"partial"` means one requested target could not be resolved; the
 other results are still valid, and it is not a verdict on the document. Each

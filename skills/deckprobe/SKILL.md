@@ -18,6 +18,10 @@ metadata:
 
 # DeckProbe
 
+Prefer reliable evidence within the time limit. Choose document, content or object targets as needed. Combine related targets in one request. Optional fields reuse existing evidence. They should never trigger a costly scan or another parser. Let the engine adapt to the input and available evidence before raising a budget.
+
+For a PDF, request `-t encrypted,password_protected,page_tree_readable,page_count` together. An encrypted PDF may open normally. If a password is required, stop and request an accessible copy. Preserve unknown counts. Page-tree access does not establish permission to copy content.
+
 [DeckProbe](https://github.com/deckflow/deckprobe) is DeckFlow's open-source inspection tool
 for local documents. No account or API key is required. Use FFprobe for audio or video streams.
 For text extraction, OCR, page rendering or editing, choose a separate tool with the user's
@@ -95,6 +99,12 @@ page count is the notable case — ask for `page_count` or `@structure` explicit
 PDF encryption needs the default `metadata` level: `@header` leaves it out, and
 `-l header -t encrypted` exits `1`. A missing flag never means the PDF is unencrypted.
 
+For PowerPoint, check `targets pptx` for `slide_summary`. When available, use
+`deckprobe --slides 3 --strict --view values deck.pptx` for picture, table, chart and object
+counts on slide 3. For details use `-t slide_objects -o slide_summary,slide_count --slides 3`.
+Check `selection.unavailable` and `complete` before quoting counts. Missing counts stay unknown.
+Use `-t author -o modified_at` for metadata or `-t application -o editing_minutes` for saved duration.
+
 A few inventories are explicit-only and never come from a preset: `slide_objects` and
 `slide_motion` (pptx, need `-O slides=N|N-M|all`), and `drawing_objects` (docx body by default;
 xlsx needs `-O sheet=N|NAME|all`). They list where objects sit and what they reference, not their
@@ -117,7 +127,7 @@ deckprobe schema --pretty                  # the authoritative report JSON Schem
 | Level | Use it for |
 | --- | --- |
 | `header` | Identity and container properties. ~500 ms budget |
-| `metadata` | **Default.** Bounded metadata and common structural counts. ~500 ms |
+| `metadata` | **Default.** 500 ms initially. Whole-PDF paths may grow to 128 MiB and 900 ms. |
 | `deep` | Higher-cost paths. ~5 s — only when a target's `min_level` says `deep` |
 
 `-c` / `--confidence` filters eligible paths: `low` < `medium` < `high` (default) < `exact`. Lower it
@@ -164,7 +174,7 @@ one: the path ran and the document simply does not record that fact.
 | `0` | Success | Parse stdout. Unresolved targets are allowed unless `--strict` |
 | `1` | Invalid request or unsupported target | You named a target this format has no path for. Run `deckprobe targets --format <fmt>` |
 | `2` | CLI syntax error, or the file is missing/unreadable | Fix the flags or the path |
-| `3` | Unsupported or unrecognized format | Check the extension against `deckprobe formats` |
+| `3` | Unsupported or unrecognized format | Skip `OFFICE_LOCK_FILE` records. Probe the original document if available. For `UNSUPPORTED_FORMAT`, check the input bytes |
 | `4` | Malformed input or budget exceeded | Genuinely damaged file, or raise `-b`/`-x`/`-e`/`-T`. See `references/limits.md` |
 | `5` | `--strict` and a target was unresolved | The report is on stdout; decide whether the missing target matters |
 | `6` | Internal failure | A bug. Report it |
@@ -181,10 +191,10 @@ exits with the highest per-record status. Each record is a JSON string path, `{"
 needs stable attribution; JSONL error envelopes echo that `id` and the original `path` under
 `input`.
 
-For bytes on stdin, `-n` supplies the logical filename that selects the format:
+For bytes on stdin, omit the name or use `-n` to check a supplied filename.
 
 ```bash
-deckprobe -n report.pdf -t @security - < "./report.pdf"
+deckprobe -t @security - < "./report.pdf"
 ```
 
 ## 8. What DeckProbe will not do
@@ -194,9 +204,10 @@ connection and never resolves an external reference. Legacy XML iWork packages a
 design — only modern IWA is supported. `.xlsb` is identity-only. PDF XMP is not merged into the
 metadata targets.
 
-Routing is by filename extension, then verified against the container. Renaming a `.pptx` to `.docx`
-returns `MALFORMED_INPUT`, and `-f`/`--input-format` is an assertion, not an override — it cannot
-force an unrelated parser onto a file.
+Trust `driver.profile` for routing. A PPTX renamed to `.docx` still uses PowerPoint.
+Check diagnostics for `EXTENSION_MISMATCH` or `EXTENSION_MISSING`. Use `-f pptx` to
+assert content or `--require-extension-match` to require a compatible name. Neither
+flag can override ambiguous or unrecognized bytes.
 
 Read probe results from stdout. If stdout is empty, report the failure without guessing a result.
 

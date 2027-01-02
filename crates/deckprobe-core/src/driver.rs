@@ -55,7 +55,21 @@ pub trait FormatDriver {
     }
 
     fn paths(&self, request: &ProbeRequest) -> Result<Vec<PathDescriptor>>;
+    /// True only if this plan needs a contiguous copy of the source.
+    fn requires_full_input(&self, _plan: &ExecutionPlan) -> bool {
+        false
+    }
     fn validate_options(&self, request: &ProbeRequest) -> Result<()>;
+    /// Drivers can revise a plan after inspecting container sizes. The
+    /// report must describe the paths actually run, including substitutions.
+    fn execute_adaptive(
+        &self,
+        context: &mut ProbeContext,
+        request: &ProbeRequest,
+        plan: &mut ExecutionPlan,
+    ) -> Result<Vec<Evidence>> {
+        self.execute(context, request, plan)
+    }
     fn execute(
         &self,
         context: &mut ProbeContext,
@@ -74,20 +88,26 @@ pub fn identity_evidence(
         .as_deref()
         .is_some_and(|value| profile.extensions.contains(&value));
 
+    let source = match profile.driver {
+        "pdf" => "%PDF version header",
+        "office-legacy" => "CFB root directory streams",
+        "keynote" | "numbers" | "pages" => "Index/Document.iwa root objects and package components",
+        _ => "OPC main part and [Content_Types].xml",
+    };
     vec![
         Evidence::resolved(
             "document.format",
             profile.format,
             crate::Confidence::Exact,
             path,
-            "magic/container",
+            source,
         ),
         Evidence::resolved(
             "document.format_profile",
             profile.profile,
             crate::Confidence::Exact,
             path,
-            "magic/container",
+            source,
         ),
         Evidence::resolved(
             "document.mime_type",

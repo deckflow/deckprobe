@@ -182,6 +182,17 @@ try {
   const schema = JSON.parse(readFileSync(join(repositoryRoot, "docs/deckprobe-report.schema.json"), "utf8"));
   const ajv = new Ajv2020({ allErrors: true, strict: false });
   const compile = (definition) => ajv.compile({ ...schema, $id: undefined, oneOf: undefined, $ref: `#/$defs/${definition}` });
+  const validateSummary = compile("powerpointSlideSummary");
+  const summary = JSON.parse(execFileSync(nativeBinary, ["--slides", "all", deck], { encoding: "utf8" }));
+  const wasmSummary = await probeFile(deck, {
+    targets: ["powerpoint.slide_summary"],
+    formatOptions: { "powerpoint.slides": "all" },
+  });
+  const counts = summary.results["powerpoint.slide_summary"].value;
+  assert.ok(validateSummary(counts), JSON.stringify(validateSummary.errors));
+  assert.deepEqual(wasmSummary.results["powerpoint.slide_summary"].value, counts);
+  assert.deepEqual(counts.slides.map((slide) => slide.image_count), [3, 0]);
+  assert.deepEqual(counts.slides.map((slide) => slide.hidden), [false, true]);
   const validate = compile("powerpointSlideObjects");
   const validateMotion = compile("powerpointSlideMotion");
   const validateWord = compile("wordDrawingObjects");
@@ -280,12 +291,12 @@ try {
   assert.ok(oneSheet.execution.actual_cost.expanded_bytes < 64 * 1024, "sheet 2's cells must stay compressed");
 
   const all = await probeFile(deck, { targets: ["@all"], level: "deep" });
-  for (const target of ["powerpoint.slide_objects", "powerpoint.slide_motion"]) {
+  for (const target of ["powerpoint.slide_summary", "powerpoint.slide_objects", "powerpoint.slide_motion"]) {
     assert.ok(!(target in all.results), `@all must not run the explicit-only ${target}`);
   }
 
   console.log(
-    `slide and drawing inventory parity passed: ${cases.length + 2 + office.length} probes identical in WASM and native and valid against the published schemas; media and unrelated sheets left compressed; @all unchanged`,
+    `slide and drawing inventory parity passed: ${cases.length + 3 + office.length} probes identical in WASM and native and valid against the published schemas; media and unrelated sheets left compressed; @all unchanged`,
   );
 } finally {
   rmSync(workspace, { force: true, recursive: true });

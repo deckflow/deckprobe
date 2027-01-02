@@ -8,8 +8,12 @@ import { guard, hintFor, jsonText } from "../result.js";
 import {
   batchOutputSchema,
   budgetSchema,
+  inputFormatSchema,
   levelSchema,
   minConfidenceSchema,
+  optionalTargetsSchema,
+  requireExtensionMatchSchema,
+  slidesSchema,
   targetsSchema,
   viewSchema,
 } from "../schemas.js";
@@ -46,6 +50,10 @@ export function registerProbeBatch(server: McpServer, context: ToolContext): voi
           .max(maxBatch)
           .describe(`Document paths, at most ${maxBatch} per call. Literal paths only.`),
         targets: targetsSchema.optional(),
+        slides: slidesSchema.optional(),
+        input_format: inputFormatSchema.optional(),
+        require_extension_match: requireExtensionMatchSchema.optional(),
+        optional_targets: optionalTargetsSchema.optional(),
         level: levelSchema.optional(),
         min_confidence: minConfidenceSchema.optional(),
         view: viewSchema.optional(),

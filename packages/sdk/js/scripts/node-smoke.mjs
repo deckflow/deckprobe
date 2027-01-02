@@ -105,13 +105,7 @@ const asArrayBuffer = await probe(
   byteOptions,
 );
 
-let missingName;
-try {
-  await probe(new Uint8Array([1, 2, 3]), { targets: ["@header"] });
-} catch (error) {
-  missingName = error.constructor.name;
-}
-
+const missingName = await probe(bytes, { targets: ["@header"] });
 process.stdout.write(JSON.stringify({
   version: await version(),
   wasmPath: deckProbeWasmPath,
@@ -137,7 +131,8 @@ process.stdout.write(JSON.stringify({
 
   assert.equal(outcome.version, expectedVersion, "the Node entry reported the wrong version");
   assert.ok(existsSync(outcome.wasmPath), "deckProbeWasmPath does not point at a real file");
-  assert.equal(outcome.missingName, "TypeError", "bytes without a name must throw TypeError");
+  assert.equal(outcome.missingName.driver.profile, "pdf");
+  assert.equal(outcome.missingName.diagnostics[0].code, "EXTENSION_MISSING");
   assert.ok(outcome.formatCount > 0, "formats() returned nothing");
   assert.equal(outcome.targetsStatus, "ok", "targets() failed");
   assert.equal(outcome.schemaVersion, true, "schema() did not return a JSON Schema");

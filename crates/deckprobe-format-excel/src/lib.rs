@@ -9,19 +9,34 @@ use deckprobe_core::{
 };
 use deckprobe_format_ooxml::{
     OoxmlSession, app_properties_targets, common_path_targets, core_properties_targets,
-    count_unique_parts, deep_security_targets, first_element_attributes, identity_path_evidence,
-    inventory_targets, office_target_specs, package_security_targets, readability_security_targets,
-    run_common_path, start_elements_with_attributes,
+    count_unique_parts, first_element_attributes, identity_path_evidence, inventory_targets,
+    office_target_specs, package_security_targets, readability_security_targets, run_selected_path,
+    selected_security_targets,
 };
 use serde_json::json;
 
 pub struct ExcelDriver {
     profile: FormatProfile,
+    prepared: deckprobe_core::Prepared<deckprobe_format_ooxml::PackageSession>,
 }
 
 impl ExcelDriver {
     pub fn new(profile: FormatProfile) -> Self {
-        Self { profile }
+        Self {
+            profile,
+            prepared: Default::default(),
+        }
+    }
+
+    pub fn from_session(
+        context: &ProbeContext,
+        profile: FormatProfile,
+        session: deckprobe_format_ooxml::PackageSession,
+    ) -> Self {
+        Self {
+            profile,
+            prepared: deckprobe_core::Prepared::new(context, session),
+        }
     }
 
     fn excel_targets() -> Vec<TargetSpec> {
@@ -248,7 +263,7 @@ impl FormatDriver for ExcelDriver {
             ),
             PathDescriptor::new(
                 "ooxml.deep_security",
-                deep_security_targets(),
+                selected_security_targets(request),
                 ProbeLevel::Deep,
                 Confidence::Exact,
                 14,
@@ -351,7 +366,10 @@ impl FormatDriver for ExcelDriver {
         request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
-        let mut session = Some(OoxmlSession::open(context)?);
+        let mut session = Some(match self.prepared.take(context)? {
+            Some(session) => session,
+            None => OoxmlSession::open(context)?,
+        });
         session
             .as_mut()
             .expect("package session")
@@ -381,11 +399,12 @@ impl FormatDriver for ExcelDriver {
                 | "ooxml.readability_security"
                 | "ooxml.package_security"
                 | "ooxml.deep_security" => {
-                    output.extend(run_common_path(
+                    output.extend(run_selected_path(
                         path,
                         session.as_mut().expect("package session"),
                         context,
                         &self.profile,
+                        request,
                     )?);
                 }
                 "excel.profile" => {
@@ -421,38 +440,39 @@ impl FormatDriver for ExcelDriver {
                     ));
                 }
                 "excel.asset_inventory" => {
-                    let image_count = session
-                        .as_mut()
-                        .expect("package session")
-                        .unique_image_asset_part_count(context, "xl/media/")?;
-                    let names = session.as_ref().expect("package session").entry_names();
-                    output.extend([
-                        Evidence::resolved(
-                            "excel.chart_part_count",
-                            json!(count_unique_parts(names, "xl/charts/chart", ".xml")),
+                    let package = session.as_mut().expect("package session");
+                    for target in request.targets.iter().chain(&plan.piggyback_targets) {
+                        let (count, source) = match target.as_str() {
+                            "excel.chart_part_count" => (
+                                count_unique_parts(
+                                    package.entry_names(),
+                                    "xl/charts/chart",
+                                    ".xml",
+                                ),
+                                "unique Excel chart XML parts",
+                            ),
+                            "excel.pivot_table_part_count" => (
+                                count_unique_parts(
+                                    package.entry_names(),
+                                    "xl/pivotTables/pivotTable",
+                                    ".xml",
+                                ),
+                                "unique Excel pivot-table definition parts",
+                            ),
+                            "excel.unique_image_asset_count" => (
+                                package.unique_image_asset_part_count(context, "xl/media/")?,
+                                "unique image asset parts under xl/media/",
+                            ),
+                            _ => continue,
+                        };
+                        output.push(Evidence::resolved(
+                            target,
+                            json!(count),
                             Confidence::Exact,
                             path,
-                            "unique Excel chart XML parts",
-                        ),
-                        Evidence::resolved(
-                            "excel.pivot_table_part_count",
-                            json!(count_unique_parts(
-                                names,
-                                "xl/pivotTables/pivotTable",
-                                ".xml"
-                            )),
-                            Confidence::Exact,
-                            path,
-                            "unique Excel pivot-table definition parts",
-                        ),
-                        Evidence::resolved(
-                            "excel.unique_image_asset_count",
-                            json!(image_count),
-                            Confidence::Exact,
-                            path,
-                            "unique image asset parts under xl/media/",
-                        ),
-                    ]);
+                            source,
+                        ));
+                    }
                 }
                 "excel.worksheet_inventory" => {
                     let count = session
@@ -476,57 +496,40 @@ impl FormatDriver for ExcelDriver {
                     let xml = session
                         .as_mut()
                         .expect("package session")
-                        .read_text(context, "xl/workbook.xml")?
+                        .read_shared(context, "xl/workbook.xml")?
                         .ok_or_else(|| {
                             DeckProbeError::MalformedInput("missing xl/workbook.xml".to_owned())
                         })?;
-                    let sheets = start_elements_with_attributes(&xml, "sheet");
-                    let names = sheets
-                        .iter()
-                        .filter_map(|attrs| attrs.get("name").cloned())
-                        .collect::<Vec<_>>();
-                    let hidden = sheets
-                        .iter()
-                        .filter(|attrs| attrs.get("state").is_some_and(|value| value != "visible"))
-                        .count();
-                    let defined_names =
-                        deckprobe_format_ooxml::count_start_elements(&xml, "definedname");
-                    output.extend([
-                        Evidence::resolved(
-                            "excel.sheet_count",
-                            json!(sheets.len()),
+                    let targets = request.targets.iter().chain(&plan.piggyback_targets);
+                    let wanted = |target: &str| targets.clone().any(|t| t == target);
+                    let stats = workbook_statistics(
+                        &xml,
+                        wanted("excel.sheet_names"),
+                        wanted("excel.hidden_sheet_count"),
+                        || context.check_time(),
+                    )?;
+                    for target in targets {
+                        let value = match target.as_str() {
+                            "excel.sheet_count" => json!(stats.count),
+                            "excel.sheet_names" => json!(stats.names),
+                            "excel.hidden_sheet_count" => json!(stats.hidden),
+                            "excel.defined_name_count" => json!(stats.defined),
+                            _ => continue,
+                        };
+                        output.push(Evidence::resolved(
+                            target,
+                            value,
                             Confidence::Exact,
                             path,
                             "xl/workbook.xml",
-                        ),
-                        Evidence::resolved(
-                            "excel.sheet_names",
-                            json!(names),
-                            Confidence::Exact,
-                            path,
-                            "xl/workbook.xml",
-                        ),
-                        Evidence::resolved(
-                            "excel.hidden_sheet_count",
-                            json!(hidden),
-                            Confidence::Exact,
-                            path,
-                            "xl/workbook.xml",
-                        ),
-                        Evidence::resolved(
-                            "excel.defined_name_count",
-                            json!(defined_names),
-                            Confidence::Exact,
-                            path,
-                            "xl/workbook.xml",
-                        ),
-                    ]);
+                        ));
+                    }
                 }
                 "excel.shared_strings" => {
                     let value = session
                         .as_mut()
                         .expect("package session")
-                        .read_text(context, "xl/sharedStrings.xml")?;
+                        .read_shared(context, "xl/sharedStrings.xml")?;
                     match value
                         .and_then(|xml| first_element_attributes(&xml, "sst"))
                         .and_then(|attributes| {
@@ -559,5 +562,96 @@ impl FormatDriver for ExcelDriver {
             }
         }
         Ok(output)
+    }
+}
+
+#[derive(Default)]
+struct WorkbookStatistics {
+    count: usize,
+    names: Vec<String>,
+    hidden: usize,
+    defined: usize,
+}
+
+fn workbook_statistics(
+    xml: &str,
+    names: bool,
+    hidden: bool,
+    mut check: impl FnMut() -> Result<()>,
+) -> Result<WorkbookStatistics> {
+    use quick_xml::{Reader, events::Event};
+    let mut reader = Reader::from_str(xml);
+    let mut stats = WorkbookStatistics::default();
+    let mut depth = 0usize;
+    let mut steps = 0usize;
+    loop {
+        steps += 1;
+        if steps.is_multiple_of(2048) {
+            check()?;
+        }
+        let event = reader
+            .read_event()
+            .map_err(|e| DeckProbeError::MalformedInput(format!("invalid xl/workbook.xml: {e}")))?;
+        if matches!(event, Event::Start(_)) {
+            depth += 1;
+        }
+        match event {
+            Event::Start(e) | Event::Empty(e) => {
+                let local = e.local_name();
+                if local.as_ref().eq_ignore_ascii_case(b"definedName") {
+                    stats.defined += 1;
+                }
+                if !local.as_ref().eq_ignore_ascii_case(b"sheet") {
+                    continue;
+                }
+                stats.count += 1;
+                if !names && !hidden {
+                    continue;
+                }
+                for attr in e.attributes().with_checks(false) {
+                    let attr = attr.map_err(|e| DeckProbeError::MalformedInput(e.to_string()))?;
+                    let key = attr.key.local_name();
+                    let name = names && key.as_ref().eq_ignore_ascii_case(b"name");
+                    let state = hidden && key.as_ref().eq_ignore_ascii_case(b"state");
+                    if !name && !state {
+                        continue;
+                    }
+                    let value = attr
+                        .decode_and_unescape_value(reader.decoder())
+                        .map_err(|e| DeckProbeError::MalformedInput(e.to_string()))?;
+                    if name {
+                        stats.names.push(value.into_owned());
+                    } else if value != "visible" {
+                        stats.hidden += 1;
+                    }
+                }
+            }
+            Event::End(_) => depth = depth.saturating_sub(1),
+            Event::Eof if depth > 0 => {
+                return Err(DeckProbeError::MalformedInput(
+                    "unclosed xl/workbook.xml element".into(),
+                ));
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    check()?;
+    Ok(stats)
+}
+
+#[cfg(test)]
+mod workbook_tests {
+    use super::*;
+    #[test]
+    fn selected_sheet_attributes_and_defined_names() {
+        let xml = r#"<workbook><sheets><x:sheet name="A&amp;B"/><sheet name="C" state="veryHidden"></sheet></sheets><definedNames><definedName/></definedNames></workbook>"#;
+        let all = workbook_statistics(xml, true, true, || Ok(())).unwrap();
+        assert_eq!((all.count, all.hidden, all.defined), (2, 1, 1));
+        assert_eq!(all.names, ["A&B", "C"]);
+        let minimal = workbook_statistics(xml, false, false, || Ok(())).unwrap();
+        assert_eq!(minimal.count, 2);
+        assert!(minimal.names.is_empty());
+        assert!(workbook_statistics("<workbook><sheet/>", false, false, || Ok(())).is_err());
     }
 }

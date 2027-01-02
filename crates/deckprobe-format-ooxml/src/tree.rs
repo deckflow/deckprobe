@@ -231,7 +231,12 @@ impl<'b> Meter<'b> {
     }
 
     /// Accounts for an opening tag; `empty` tags close at once.
-    fn open(&mut self, start: &BytesStart<'_>, empty: bool) -> std::result::Result<(), TreeError> {
+    fn open(
+        &mut self,
+        start: &BytesStart<'_>,
+        empty: bool,
+        skipped: Option<&NsReader<&[u8]>>,
+    ) -> std::result::Result<(), TreeError> {
         let mut attributes = 0;
         let mut declarations = 0;
         for attribute in start.attributes().with_checks(false) {
@@ -240,7 +245,19 @@ impl<'b> Meter<'b> {
             let key = attribute.key.as_ref();
             if key == b"xmlns" || key.starts_with(b"xmlns:") {
                 declarations += 1;
+            } else if let Some(reader) = skipped
+                && attribute.value.contains(&b'&')
+            {
+                // Retained nodes decode their attributes in element().
+                attribute
+                    .decode_and_unescape_value(reader.decoder())
+                    .map_err(|e| TreeError::Malformed(e.to_string()))?;
             }
+        }
+        if skipped.is_some() && attributes - declarations > MAX_ATTRIBUTES {
+            return Err(TreeError::TooLarge(format!(
+                "an element has more than {MAX_ATTRIBUTES} attributes"
+            )));
         }
         self.charge(attributes)?;
         if self.in_scope + declarations > MAX_NAMESPACE_BINDINGS {
@@ -268,6 +285,17 @@ pub fn parse_tree(
     xml: &str,
     budget: &mut dyn FnMut() -> Option<String>,
 ) -> std::result::Result<Node, TreeError> {
+    parse_projected(xml, budget, |_, _, _| true)
+}
+
+/// Keep a subset of the XML tree without skipping validation and resource
+/// limits in discarded subtrees. The root is always retained.
+pub fn parse_projected(
+    xml: &str,
+    budget: &mut dyn FnMut() -> Option<String>,
+    mut retain: impl FnMut(&[Node], Ns, &[u8]) -> bool,
+) -> std::result::Result<Node, TreeError> {
+    let mut skipped = 0usize;
     let mut reader = NsReader::from_str(xml);
     let mut meter = Meter::new(budget);
     let mut stack: Vec<Node> = Vec::new();
@@ -282,17 +310,26 @@ pub fn parse_tree(
         let empty = matches!(event, Event::Empty(_));
         match event {
             Event::Start(start) | Event::Empty(start) => {
-                meter.open(&start, empty)?;
+                let discard = skipped > 0
+                    || (!stack.is_empty()
+                        && !retain(&stack, namespace, start.local_name().as_ref()));
+                meter.open(&start, empty, discard.then_some(&reader))?;
                 elements += 1;
                 if elements > MAX_ELEMENTS {
                     return Err(TreeError::TooLarge(format!(
                         "the part has more than {MAX_ELEMENTS} XML elements"
                     )));
                 }
-                if stack.len() >= MAX_ELEMENT_DEPTH {
+                if stack.len() + skipped >= MAX_ELEMENT_DEPTH {
                     return Err(TreeError::TooLarge(format!(
                         "the part nests XML elements deeper than {MAX_ELEMENT_DEPTH} levels"
                     )));
+                }
+                if discard {
+                    if !empty {
+                        skipped += 1;
+                    }
+                    continue;
                 }
                 let node = element(&reader, namespace, &start)?;
                 if empty {
@@ -303,11 +340,17 @@ pub fn parse_tree(
             }
             Event::End(_) => {
                 meter.close();
+                if skipped > 0 {
+                    skipped -= 1;
+                    continue;
+                }
                 let node = stack
                     .pop()
                     .ok_or_else(|| TreeError::Malformed("unbalanced end tag".to_owned()))?;
                 attach(&mut stack, &mut root, node);
             }
+            Event::Eof => break,
+            _ if skipped > 0 => continue,
             Event::Text(text) => {
                 if let Some(top) = stack.last_mut().filter(|top| keeps_text(top)) {
                     let text = text
@@ -330,11 +373,10 @@ pub fn parse_tree(
                     push_text(top, &text);
                 }
             }
-            Event::Eof => break,
             _ => {}
         }
     }
-    if !stack.is_empty() {
+    if skipped > 0 || !stack.is_empty() {
         return Err(TreeError::Malformed("unclosed element".to_owned()));
     }
     root.ok_or_else(|| TreeError::Malformed("no document element".to_owned()))
@@ -419,7 +461,7 @@ fn extract_into(
         let empty = matches!(event, Event::Empty(_));
         match event {
             Event::Start(start) | Event::Empty(start) => {
-                meter.open(&start, empty)?;
+                meter.open(&start, empty, None)?;
                 let name = start.local_name();
                 let name = String::from_utf8_lossy(name.as_ref());
                 if !stack.is_empty() || (fallbacks == 0 && select(namespace, &name)) {
@@ -574,6 +616,25 @@ pub fn clip(value: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projection_checks_discarded_markup_and_limits() {
+        for xml in [
+            "<r><ignored><x></ignored></r>",
+            "<r><ignored a='&bad;'/></r>",
+        ] {
+            assert!(parse_projected(xml, &mut || None, |_, _, _| false).is_err());
+        }
+        let deep = format!(
+            "<r>{}{}</r>",
+            "<x>".repeat(MAX_ELEMENT_DEPTH),
+            "</x>".repeat(MAX_ELEMENT_DEPTH)
+        );
+        assert!(matches!(
+            parse_projected(&deep, &mut || None, |_, _, _| false),
+            Err(TreeError::TooLarge(_))
+        ));
+    }
 
     fn no_budget() -> Option<String> {
         None

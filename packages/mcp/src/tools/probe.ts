@@ -6,8 +6,12 @@ import { guard, outcomeResult } from "../result.js";
 import {
   budgetSchema,
   envelopeSchema,
+  inputFormatSchema,
   levelSchema,
   minConfidenceSchema,
+  optionalTargetsSchema,
+  requireExtensionMatchSchema,
+  slidesSchema,
   targetConfidenceSchema,
   targetsSchema,
   viewSchema,
@@ -37,10 +41,13 @@ export function registerProbe(server: McpServer, context: ToolContext): void {
           .string()
           .min(1)
           .describe(
-            "Path to the document. The filename extension selects the format driver, and " +
-              "the container is then verified against it.",
+            "Local path. Check driver.profile for the detected format and diagnostics for extension conflicts.",
           ),
         targets: targetsSchema.optional(),
+        slides: slidesSchema.optional(),
+        input_format: inputFormatSchema.optional(),
+        require_extension_match: requireExtensionMatchSchema.optional(),
+        optional_targets: optionalTargetsSchema.optional(),
         level: levelSchema.optional(),
         min_confidence: minConfidenceSchema.optional(),
         target_confidence: targetConfidenceSchema.optional(),

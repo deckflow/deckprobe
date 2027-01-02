@@ -34,9 +34,9 @@ usually means the document does not record that fact — it is not an error.
 - confidence_score is a fixed constant per label (0.4 / 0.7 / 0.95 / 1.0), not a calibrated \
 probability. 0.95 does not mean the value is right 95% of the time.
 
-Limits worth knowing: there is no text extraction, no OCR, and no rendering. Routing is by \
-filename extension and then verified against the container, so a renamed file returns \
-MALFORMED_INPUT. Legacy XML iWork packages are rejected by design; .xlsb is identity-only.`;
+Consult list_formats for detection policy. With content_first, trust driver.profile for routing. \
+EXTENSION_MISMATCH flags a conflicting name and EXTENSION_MISSING flags an absent suffix. \
+Legacy XML iWork packages are rejected by design; .xlsb is identity-only.`;
 
 export function buildServer(engine: Engine, config: Config): McpServer {
   const server = new McpServer(

@@ -25,16 +25,18 @@ These are tuned for a fast CLI response, not for the largest file you own.
 deckprobe -l d -T 30000 -x 500000000 -t @all huge.pptx
 ```
 
+## Progressive probing
+
+Start with the smallest query and prefer reliable evidence. Select document, content or object scope, share optional fields with `-o`, and let the engine adapt to the remaining budget. The default metadata budget starts at 16 MiB and 500 ms. Whole-PDF plans may grow to 128 MiB and 900 ms. Inspect `BUDGET_EXPANDED` and `execution.actual_cost`. Avoid a speculative retry with higher limits. Explicit caps take precedence.
+
 ## Diagnosing exit 4
 
 Exit `4` covers both `MALFORMED_INPUT` and `BUDGET_EXCEEDED` — read `error.code` to tell them apart.
 
-- `BUDGET_EXCEEDED` → the file is fine, the budget was too small. Raise the specific limit named in
-  the message. `execution.actual_cost` in a successful run on a similar file tells you what to ask
-  for.
-- `MALFORMED_INPUT` → the container or its required internal part did not validate. Common causes:
-  the extension does not match the content, the ZIP central directory is damaged, or a required OOXML
-  or IWA part is missing. This is a real answer about the file, not a tuning problem.
+- `BUDGET_EXCEEDED` → identification or probing exceeded the budget. Raise the specific
+  limit named in the message when appropriate. A budget failure leaves validity undecided.
+- `MALFORMED_INPUT` → check for corruption, missing internal parts, or conflicting roots.
+  A valid document with a misleading extension still probes successfully.
 
 Estimate before you pay:
 
@@ -43,7 +45,7 @@ deckprobe -P -p -l d -t @all huge.pdf
 ```
 
 `--plan-only` reports the paths that would run and their `estimated_cost` without executing driver
-probe paths.
+probe paths. Format identification still reads the signature and required container metadata.
 
 ## These are cooperative bounds
 

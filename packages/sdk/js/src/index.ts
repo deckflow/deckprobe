@@ -73,13 +73,7 @@ export async function inputBytes(input: ProbeInput): Promise<Uint8Array> {
 }
 
 export function inputName(input: ProbeInput, requestedName?: string): string {
-  const name = requestedName ?? (isFile(input) ? input.name : undefined);
-  if (!name || !name.includes(".")) {
-    throw new TypeError(
-      "DeckProbe requires options.name with a filename extension for non-File inputs",
-    );
-  }
-  return name;
+  return requestedName || (isFile(input) && input.name) || "input";
 }
 
 /** Probe a File or browser-owned byte buffer on the current thread. */

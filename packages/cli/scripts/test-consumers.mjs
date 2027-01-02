@@ -30,6 +30,15 @@ for (const [dir, name] of [[sdk, "@deckprobe/sdk"], [cli, "deckprobe"]]) {
     assert.equal(typeof worker.createDeckProbeWorker, "function");
     const report = await api.probe(pdf, { name: "one.pdf", targets: ["pdf.page_count"] });
     assert.equal(report.results?.["pdf.page_count"]?.value, 1, JSON.stringify(report));
+    assert.equal((await api.formats()).detection.policy, "content_first");
+    const anonymous = await api.probe(pdf, { targets: ["page_count"] });
+    assert.equal(anonymous.driver.profile, "pdf");
+    assert.equal(anonymous.diagnostics[0].code, "EXTENSION_MISSING");
+    const renamed = await api.probe(pdf, { name: "one.docx", targets: ["extension_matches"] });
+    assert.equal(renamed.results["document.extension_matches"].value, false);
+    assert.equal(renamed.diagnostics[0].code, "EXTENSION_MISMATCH");
+    const strict = await api.probe(pdf, { name: "one.docx", requireExtensionMatch: true });
+    assert.equal(strict.error.code, "INVALID_REQUEST");
     console.log(name, packed.version, "installed with matching guide, Node API, WASM and Worker");
   } finally {
     rmSync(cwd, { recursive: true, force: true });

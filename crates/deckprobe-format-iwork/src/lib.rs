@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Seek};
-use std::sync::Mutex;
 
 use deckprobe_core::{
-    Confidence, DeckProbeError, Evidence, ExecutionPlan, FormatDriver, FormatProfile, OptionSpec,
-    PathDescriptor, ProbeContext, ProbeLevel, ProbeRequest, Result, TargetScope, TargetSpec,
-    TargetStatus, common_target_specs, identity_evidence,
+    BoxedProbeReader, BudgetedReader, Confidence, DeckProbeError, Evidence, ExecutionPlan,
+    FormatDriver, FormatProfile, OptionSpec, PathDescriptor, Prepared, ProbeContext, ProbeLevel,
+    ProbeRequest, Result, TargetScope, TargetSpec, TargetStatus, common_target_specs,
+    identity_evidence,
 };
 use plist::Value as PlistValue;
 use serde_json::json;
@@ -36,7 +36,7 @@ pub const PAGES: FormatProfile = FormatProfile {
     extensions: &["pages"],
 };
 
-const DOCUMENT_IWA: &str = "Index/Document.iwa";
+pub const DOCUMENT_IWA: &str = "Index/Document.iwa";
 const PROPERTIES_PLIST: &str = "Metadata/Properties.plist";
 const BUILD_HISTORY_PLIST: &str = "Metadata/BuildVersionHistory.plist";
 const MAX_IWA_OBJECTS: usize = 1_000_000;
@@ -81,9 +81,7 @@ impl IworkKind {
 pub struct IworkDriver {
     kind: IworkKind,
     profile: FormatProfile,
-    prepared: Mutex<
-        Option<IworkSession<deckprobe_core::BudgetedReader<deckprobe_core::BoxedProbeReader>>>,
-    >,
+    prepared: Prepared<IworkSession<BudgetedReader<BoxedProbeReader>>>,
 }
 
 impl IworkDriver {
@@ -91,7 +89,7 @@ impl IworkDriver {
         Self {
             kind,
             profile: kind.profile(),
-            prepared: Mutex::new(None),
+            prepared: Prepared::default(),
         }
     }
 
@@ -99,12 +97,37 @@ impl IworkDriver {
     /// hands the live ZIP session to execution. This avoids parsing the central
     /// directory twice for the common detect-then-probe flow.
     pub fn open(context: &ProbeContext, kind: IworkKind) -> Result<Self> {
-        let session = IworkSession::open(context)?;
+        let driver = Self::identify(context, IworkSession::open(context)?)?;
+        driver.require_kind(kind)?;
+        Ok(driver)
+    }
+
+    pub fn from_archive(
+        context: &ProbeContext,
+        archive: ZipArchive<BudgetedReader<BoxedProbeReader>>,
+    ) -> Result<Self> {
+        Self::identify(context, IworkSession::from_archive(context, archive)?)
+    }
+
+    fn identify(
+        context: &ProbeContext,
+        mut session: IworkSession<BudgetedReader<BoxedProbeReader>>,
+    ) -> Result<Self> {
+        let kind = session.detect_kind(context)?;
         Ok(Self {
             kind,
             profile: kind.profile(),
-            prepared: Mutex::new(Some(session)),
+            prepared: Prepared::new(context, session),
         })
+    }
+
+    fn require_kind(&self, kind: IworkKind) -> Result<()> {
+        if kind != self.kind {
+            return Err(DeckProbeError::MalformedInput(
+                "iWork root objects conflict with requested profile".into(),
+            ));
+        }
+        Ok(())
     }
 
     fn format_targets(&self) -> Vec<TargetSpec> {
@@ -541,14 +564,14 @@ impl FormatDriver for IworkDriver {
         request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
-        let mut session = self
-            .prepared
-            .lock()
-            .map_err(|_| DeckProbeError::Parser("prepared iWork session lock poisoned".to_owned()))?
-            .take()
-            .map(Ok)
-            .unwrap_or_else(|| IworkSession::open(context))?;
-        session.validate_profile(context, self.kind)?;
+        let mut session = match self.prepared.take(context)? {
+            Some(session) => session,
+            None => {
+                let mut session = IworkSession::open(context)?;
+                self.require_kind(session.detect_kind(context)?)?;
+                session
+            }
+        };
         let mut output = Vec::new();
         for path in &plan.paths {
             context.check_time()?;
@@ -778,6 +801,13 @@ impl IworkSession<deckprobe_core::BudgetedReader<deckprobe_core::BoxedProbeReade
         let reader = context.open_budgeted_reader()?;
         let archive = ZipArchive::new(reader)
             .map_err(|error| map_zip_error(context, "invalid iWork ZIP container", error))?;
+        Self::from_archive(context, archive)
+    }
+
+    fn from_archive(
+        context: &ProbeContext,
+        archive: ZipArchive<BudgetedReader<BoxedProbeReader>>,
+    ) -> Result<Self> {
         check_entry_budget(context, archive.len())?;
         let entry_names = archive.file_names().map(str::to_owned).collect::<Vec<_>>();
         validate_generation(&entry_names.iter().map(String::as_str).collect())?;
@@ -794,48 +824,37 @@ impl IworkSession<deckprobe_core::BudgetedReader<deckprobe_core::BoxedProbeReade
 }
 
 impl<R: Read + Seek> IworkSession<R> {
-    fn validate_profile(&mut self, context: &ProbeContext, kind: IworkKind) -> Result<()> {
+    fn detect_kind(&mut self, context: &ProbeContext) -> Result<IworkKind> {
         if !self.has_entry(PROPERTIES_PLIST) {
             return Err(DeckProbeError::MalformedInput(format!(
-                "modern .{} package is missing {PROPERTIES_PLIST}",
-                kind.profile().profile
+                "modern iWork package is missing {PROPERTIES_PLIST}"
             )));
         }
-        let object_types = self
+        let slides = self
+            .entry_names
+            .iter()
+            .any(|name| is_component(name, "Index/Slide"));
+        let tables = self
+            .entry_names
+            .iter()
+            .any(|name| name.starts_with("Index/Tables/"));
+        let types = self
             .document_objects(context)?
             .iter()
-            .map(|object| object.message_type)
+            .map(|obj| obj.message_type)
             .collect::<BTreeSet<_>>();
-        let matches = match kind {
-            IworkKind::Keynote => {
-                object_types.contains(&1)
-                    && self
-                        .entry_names
-                        .iter()
-                        .any(|name| is_component(name, "Index/Slide"))
-            }
-            IworkKind::Numbers => {
-                object_types.contains(&1)
-                    && object_types.contains(&2)
-                    && !object_types.contains(&10_000)
-                    && !self
-                        .entry_names
-                        .iter()
-                        .any(|name| is_component(name, "Index/Slide"))
-                    && self
-                        .entry_names
-                        .iter()
-                        .any(|name| name.starts_with("Index/Tables/"))
-            }
-            IworkKind::Pages => object_types.contains(&10_000),
-        };
-        if !matches {
-            return Err(DeckProbeError::MalformedInput(format!(
-                "IWA root objects do not match the .{} profile",
-                kind.profile().profile
-            )));
+        context.check_time()?;
+        match (types.contains(&10_000), types.contains(&1), slides) {
+            (true, true, true) => Err(DeckProbeError::MalformedInput(
+                "conflicting Pages and Keynote roots".into(),
+            )),
+            (true, _, _) => Ok(IworkKind::Pages),
+            (false, true, true) => Ok(IworkKind::Keynote),
+            (false, true, false) if types.contains(&2) && tables => Ok(IworkKind::Numbers),
+            _ => Err(DeckProbeError::MalformedInput(
+                "cannot identify iWork root objects and components".into(),
+            )),
         }
-        context.check_time()
     }
 
     fn plist_evidence(&mut self, context: &ProbeContext, path: &str) -> Result<Vec<Evidence>> {
@@ -1122,9 +1141,10 @@ impl<R: Read + Seek> IworkSession<R> {
     }
 
     fn read_entry(&mut self, context: &ProbeContext, name: &str) -> Result<Vec<u8>> {
-        let mut entry = self.archive.by_name(name).map_err(|error| {
-            DeckProbeError::MalformedInput(format!("missing or unreadable {name}: {error}"))
-        })?;
+        let mut entry = self
+            .archive
+            .by_name(name)
+            .map_err(|error| map_zip_error(context, "missing or unreadable iWork entry", error))?;
         let declared_size = entry.size();
         context.record_expanded(declared_size)?;
         if declared_size > context.budget().max_expanded_bytes {
@@ -1133,16 +1153,25 @@ impl<R: Read + Seek> IworkSession<R> {
             )));
         }
         let mut bytes = Vec::with_capacity(declared_size.min(1024 * 1024) as usize);
-        entry.read_to_end(&mut bytes).map_err(|error| {
-            if let Some(message) = context.budget_failure() {
-                DeckProbeError::BudgetExceeded(message)
-            } else if error.to_string().contains("deckprobe") {
-                DeckProbeError::BudgetExceeded(error.to_string())
-            } else {
-                DeckProbeError::MalformedInput(format!("cannot read {name}: {error}"))
-            }
-        })?;
+        entry
+            .by_ref()
+            .take(declared_size.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|error| {
+                if let Some(message) = context.budget_failure() {
+                    DeckProbeError::BudgetExceeded(message)
+                } else if error.to_string().contains("deckprobe") {
+                    DeckProbeError::BudgetExceeded(error.to_string())
+                } else {
+                    DeckProbeError::MalformedInput(format!("cannot read {name}: {error}"))
+                }
+            })?;
         context.check_time()?;
+        if bytes.len() as u64 != declared_size {
+            return Err(DeckProbeError::MalformedInput(format!(
+                "invalid uncompressed length for {name}"
+            )));
+        }
         Ok(bytes)
     }
 

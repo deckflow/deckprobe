@@ -8,21 +8,37 @@ use deckprobe_core::{
     PathDescriptor, ProbeContext, ProbeLevel, ProbeRequest, Result, TargetScope, TargetSpec,
     common_target_specs,
 };
+use deckprobe_format_ooxml::tree::{Node, Ns, TreeError, parse_projected};
 use deckprobe_format_ooxml::{
     OoxmlSession, app_properties_targets, common_path_targets, core_properties_targets,
-    count_unique_parts, deep_security_targets, element_text_map, elements_at_path_with_attributes,
-    first_element_attributes, identity_path_evidence, inventory_targets, office_target_specs,
-    package_security_targets, readability_security_targets, run_common_path,
+    count_unique_parts, identity_path_evidence, inventory_targets, office_target_specs,
+    package_security_targets, readability_security_targets, run_selected_path,
+    selected_security_targets,
 };
 use serde_json::json;
 
 pub struct PowerPointDriver {
     profile: FormatProfile,
+    prepared: deckprobe_core::Prepared<deckprobe_format_ooxml::PackageSession>,
 }
 
 impl PowerPointDriver {
     pub fn new(profile: FormatProfile) -> Self {
-        Self { profile }
+        Self {
+            profile,
+            prepared: Default::default(),
+        }
+    }
+
+    pub fn from_session(
+        context: &ProbeContext,
+        profile: FormatProfile,
+        session: deckprobe_format_ooxml::PackageSession,
+    ) -> Self {
+        Self {
+            profile,
+            prepared: deckprobe_core::Prepared::new(context, session),
+        }
     }
 
     fn powerpoint_targets() -> Vec<TargetSpec> {
@@ -121,6 +137,13 @@ impl PowerPointDriver {
                 Metadata,
             ),
             TargetSpec::new(
+                slide_objects::SUMMARY,
+                "Per-slide object, image, table and chart counts by kind (requires -O slides=N, N-M or all)",
+                "object|null",
+                Format,
+                Metadata,
+            ),
+            TargetSpec::new(
                 slide_objects::TARGET,
                 "Per-slide drawing objects: identity, group tree, placement and part references (explicit only; needs -O slides=N, N-M or all)",
                 "object|null",
@@ -185,7 +208,7 @@ impl FormatDriver for PowerPointDriver {
             },
             OptionSpec {
                 key: slide_objects::SLIDES_OPTION.to_owned(),
-                description: "Slides powerpoint.slide_objects and powerpoint.slide_motion read: N or N-M (one-based, presentation order) or all"
+                description: "Slides for slide_summary, slide_objects and slide_motion: N or N-M (one-based, presentation order) or all"
                     .to_owned(),
                 value_type: "string".to_owned(),
                 default: "none".to_owned(),
@@ -206,6 +229,7 @@ impl FormatDriver for PowerPointDriver {
 
     fn explicit_targets(&self) -> BTreeSet<String> {
         BTreeSet::from([
+            slide_objects::SUMMARY.to_owned(),
             slide_objects::TARGET.to_owned(),
             slide_motion::TARGET.to_owned(),
         ])
@@ -225,7 +249,6 @@ impl FormatDriver for PowerPointDriver {
                     "security.has_macros",
                     "office.package_entry_count",
                     "powerpoint.slide_count",
-                    "powerpoint.hidden_slide_count",
                     "powerpoint.master_count",
                     "powerpoint.layout_count",
                     "powerpoint.slide_size",
@@ -287,7 +310,7 @@ impl FormatDriver for PowerPointDriver {
             ),
             PathDescriptor::new(
                 "ooxml.deep_security",
-                deep_security_targets(),
+                selected_security_targets(request),
                 ProbeLevel::Deep,
                 Confidence::Exact,
                 14,
@@ -324,16 +347,39 @@ impl FormatDriver for PowerPointDriver {
                 2,
             ),
         ];
-        for target in [slide_objects::TARGET, slide_motion::TARGET] {
+        paths.push(PathDescriptor::new(
+            slide_objects::VISIBILITY,
+            &[slide_objects::VISIBILITY],
+            ProbeLevel::Metadata,
+            Confidence::Exact,
+            24,
+        ));
+        for target in [
+            slide_objects::SUMMARY,
+            slide_objects::TARGET,
+            slide_motion::TARGET,
+        ] {
+            let mut fields = vec![target];
+            if target == slide_objects::TARGET {
+                fields.push(slide_objects::SUMMARY)
+            }
+            // Never schedule an inventory just to answer a file-level question.
+            if request.targets.contains(target) && Self::slide_count_path(request) == "auto" {
+                fields.push("powerpoint.slide_count");
+            }
             paths.push(PathDescriptor::new(
                 target,
-                &[target],
+                &fields,
                 ProbeLevel::Metadata,
                 Confidence::Exact,
-                16,
+                if target == slide_objects::SUMMARY {
+                    10
+                } else {
+                    16
+                },
             ));
         }
-        if matches!(Self::slide_count_path(request), "auto" | "app-properties") {
+        if Self::slide_count_path(request) == "app-properties" {
             paths.push(PathDescriptor::new(
                 "powerpoint.app_statistics",
                 &["powerpoint.slide_count"],
@@ -342,16 +388,18 @@ impl FormatDriver for PowerPointDriver {
                 4,
             ));
         }
-        if matches!(Self::slide_count_path(request), "auto" | "presentation-xml") {
+        {
+            let mut fields = vec![
+                "powerpoint.slide_size",
+                "powerpoint.aspect_ratio",
+                "powerpoint.orientation",
+            ];
+            if Self::slide_count_path(request) != "app-properties" {
+                fields.push("powerpoint.slide_count")
+            }
             paths.push(PathDescriptor::new(
                 "powerpoint.presentation_xml",
-                &[
-                    "powerpoint.slide_count",
-                    "powerpoint.hidden_slide_count",
-                    "powerpoint.slide_size",
-                    "powerpoint.aspect_ratio",
-                    "powerpoint.orientation",
-                ],
+                &fields,
                 ProbeLevel::Metadata,
                 Confidence::Exact,
                 12,
@@ -391,12 +439,39 @@ impl FormatDriver for PowerPointDriver {
         request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
-        let mut session = Some(OoxmlSession::open(context)?);
+        self.execute_adaptive(context, request, &mut plan.clone())
+    }
+    fn execute_adaptive(
+        &self,
+        context: &mut ProbeContext,
+        request: &ProbeRequest,
+        plan: &mut ExecutionPlan,
+    ) -> Result<Vec<Evidence>> {
+        let mut session = Some(match self.prepared.take(context)? {
+            Some(session) => session,
+            None => OoxmlSession::open(context)?,
+        });
         session
             .as_mut()
             .expect("package session")
             .validate_profile(context, &self.profile)?;
+        let package = session.as_mut().expect("package session");
+        if plan.paths == ["powerpoint.presentation_xml"]
+            && request.targets.len() == 1
+            && request.targets.contains("powerpoint.slide_count")
+            && Self::slide_count_path(request) == "auto"
+            && request.minimum_confidence_for("powerpoint.slide_count") <= Confidence::High
+            && !package.fits(context, "ppt/presentation.xml")
+            && package.fits(context, "docProps/app.xml")
+        {
+            plan.paths = vec!["powerpoint.app_statistics".into()];
+            plan.estimated_cost = 4;
+            plan.piggyback_targets.clear();
+        }
         let mut output = Vec::new();
+        let wanted = |field: &str| {
+            request.targets.contains(field) || plan.piggyback_targets.iter().any(|v| v == field)
+        };
         for path in &plan.paths {
             context.check_time()?;
             match path.as_str() {
@@ -407,11 +482,12 @@ impl FormatDriver for PowerPointDriver {
                 | "ooxml.readability_security"
                 | "ooxml.package_security"
                 | "ooxml.deep_security" => {
-                    output.extend(run_common_path(
+                    output.extend(run_selected_path(
                         path,
                         session.as_mut().expect("package session"),
                         context,
                         &self.profile,
+                        request,
                     )?);
                 }
                 "powerpoint.profile" => {
@@ -430,86 +506,92 @@ impl FormatDriver for PowerPointDriver {
                 }
                 "powerpoint.part_inventory" => {
                     let names = session.as_ref().expect("package session").entry_names();
-                    let master_count = count_parts(names, "ppt/slideMasters/slideMaster", ".xml");
-                    let layout_count = count_parts(names, "ppt/slideLayouts/slideLayout", ".xml");
-                    let notes_count = count_parts(names, "ppt/notesSlides/notesSlide", ".xml");
-                    output.extend([
-                        Evidence::resolved(
-                            "powerpoint.master_count",
-                            json!(master_count),
-                            Confidence::Exact,
-                            path,
-                            "OPC entry inventory",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.layout_count",
-                            json!(layout_count),
-                            Confidence::Exact,
-                            path,
-                            "OPC entry inventory",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.notes_slide_count",
-                            json!(notes_count),
-                            Confidence::Exact,
-                            path,
-                            "OPC entry inventory",
-                        ),
-                    ]);
+                    for (target, prefix) in [
+                        ("powerpoint.master_count", "ppt/slideMasters/slideMaster"),
+                        ("powerpoint.layout_count", "ppt/slideLayouts/slideLayout"),
+                        ("powerpoint.notes_slide_count", "ppt/notesSlides/notesSlide"),
+                    ] {
+                        if wanted(target) {
+                            output.push(Evidence::resolved(
+                                target,
+                                json!(count_parts(names, prefix, ".xml")),
+                                Confidence::Exact,
+                                path,
+                                "OPC entry inventory",
+                            ));
+                        }
+                    }
                 }
                 "powerpoint.asset_inventory" => {
-                    let smartart_count = session.as_mut().expect("package session")
-                        .unique_content_type_part_count(context,
-                            "application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml")?;
-                    let image_count = session
-                        .as_mut()
-                        .expect("package session")
-                        .unique_image_asset_part_count(context, "ppt/media/")?;
-                    let media_count = session
-                        .as_mut()
-                        .expect("package session")
-                        .unique_media_asset_part_count(context, "ppt/media/")?;
-                    let names = session.as_ref().expect("package session").entry_names();
-                    output.extend([
-                        Evidence::resolved(
-                            "powerpoint.smartart_data_part_count",
-                            json!(smartart_count),
+                    const SMARTART_TYPE: &str =
+                        "application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml";
+                    let package = session.as_mut().expect("package session");
+                    for target in request.targets.iter().chain(&plan.piggyback_targets) {
+                        let (count, source) = match target.as_str() {
+                            "powerpoint.smartart_data_part_count" => (
+                                package.unique_content_type_part_count(context, SMARTART_TYPE)?,
+                                "declared and present unique SmartArt data parts",
+                            ),
+                            "powerpoint.chart_part_count" => (
+                                count_unique_parts(
+                                    package.entry_names(),
+                                    "ppt/charts/chart",
+                                    ".xml",
+                                ),
+                                "unique PowerPoint chart XML parts",
+                            ),
+                            "powerpoint.unique_image_asset_count" => (
+                                package.unique_image_asset_part_count(context, "ppt/media/")?,
+                                "unique image asset parts under ppt/media/",
+                            ),
+                            "powerpoint.unique_media_asset_count" => (
+                                package.unique_media_asset_part_count(context, "ppt/media/")?,
+                                "unique audio/video asset parts under ppt/media/",
+                            ),
+                            "powerpoint.comment_part_count" => (
+                                count_unique_parts(package.entry_names(), "ppt/comments/", ".xml"),
+                                "unique PowerPoint comment XML parts",
+                            ),
+                            _ => continue,
+                        };
+                        output.push(Evidence::resolved(
+                            target,
+                            json!(count),
                             Confidence::Exact,
                             path,
-                            "declared and present unique SmartArt data parts",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.chart_part_count",
-                            json!(count_unique_parts(names, "ppt/charts/chart", ".xml")),
-                            Confidence::Exact,
-                            path,
-                            "unique PowerPoint chart XML parts",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.unique_image_asset_count",
-                            json!(image_count),
-                            Confidence::Exact,
-                            path,
-                            "unique image asset parts under ppt/media/",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.unique_media_asset_count",
-                            json!(media_count),
-                            Confidence::Exact,
-                            path,
-                            "unique audio/video asset parts under ppt/media/",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.comment_part_count",
-                            json!(count_unique_parts(names, "ppt/comments/", ".xml")),
-                            Confidence::Exact,
-                            path,
-                            "unique PowerPoint comment XML parts",
-                        ),
-                    ]);
+                            source,
+                        ));
+                    }
                 }
-                slide_objects::TARGET | slide_motion::TARGET => {
-                    let mode = if path == slide_objects::TARGET {
+                slide_objects::VISIBILITY => {
+                    let value = slide_objects::inventory(
+                        session.as_mut().expect("package session"),
+                        context,
+                        request,
+                        slide_objects::Mode::Visibility,
+                    )?;
+                    output.push(if value["complete"] == true {
+                        let count = value["slides"]
+                            .as_array()
+                            .expect("slide list")
+                            .iter()
+                            .filter(|s| s["hidden"] == true)
+                            .count();
+                        Evidence::resolved(
+                            path,
+                            count,
+                            Confidence::Exact,
+                            path,
+                            "presentation relationships and slide root show attributes",
+                        )
+                    } else {
+                        Evidence::unresolved(path, deckprobe_core::TargetStatus::Unknown, path)
+                    });
+                }
+                slide_objects::SUMMARY | slide_objects::TARGET | slide_motion::TARGET => {
+                    let mode = if path == slide_objects::SUMMARY {
+                        slide_objects::Mode::Summary
+                    } else if path == slide_objects::TARGET {
                         slide_objects::Mode::Objects
                     } else {
                         slide_objects::Mode::Motion
@@ -520,6 +602,28 @@ impl FormatDriver for PowerPointDriver {
                         request,
                         mode,
                     )?;
+                    if mode == slide_objects::Mode::Objects && wanted(slide_objects::SUMMARY) {
+                        output.push(Evidence::resolved(
+                            slide_objects::SUMMARY,
+                            slide_objects::summarize(&value),
+                            Confidence::Exact,
+                            path,
+                            "selected slide drawing objects",
+                        ));
+                    }
+                    if Self::slide_count_path(request) == "auto"
+                        && wanted("powerpoint.slide_count")
+                        && let Some(count) = value["slide_count"].as_u64()
+                        && (count > 0 || value["complete"] == true)
+                    {
+                        output.push(Evidence::resolved(
+                            "powerpoint.slide_count",
+                            count,
+                            Confidence::Exact,
+                            path,
+                            "ppt/presentation.xml",
+                        ));
+                    }
                     output.push(Evidence::resolved(
                         mode.target(),
                         value,
@@ -532,9 +636,7 @@ impl FormatDriver for PowerPointDriver {
                     let properties = session
                         .as_mut()
                         .expect("package session")
-                        .read_text(context, "docProps/app.xml")?
-                        .map(|xml| element_text_map(&xml))
-                        .unwrap_or_default();
+                        .properties(context, "docProps/app.xml")?;
                     match properties
                         .get("slides")
                         .and_then(|value| value.parse::<u64>().ok())
@@ -557,41 +659,37 @@ impl FormatDriver for PowerPointDriver {
                     let xml = session
                         .as_mut()
                         .expect("package session")
-                        .read_text(context, "ppt/presentation.xml")?
+                        .read_shared(context, "ppt/presentation.xml")?
                         .ok_or_else(|| {
                             DeckProbeError::MalformedInput(
                                 "missing ppt/presentation.xml".to_owned(),
                             )
                         })?;
-                    // Only the canonical p:presentation/p:sldIdLst lists slides.
-                    // Section lists (p14:sectionLst) reference the same IDs again.
-                    let slides = elements_at_path_with_attributes(
-                        &xml,
-                        &["presentation", "sldidlst", "sldid"],
-                    );
-                    let hidden = slides
-                        .iter()
-                        .filter(|attrs| {
-                            attrs.get("show").is_some_and(|value| {
-                                matches!(value.as_str(), "0" | "false" | "off")
-                            })
-                        })
-                        .count();
-                    output.push(Evidence::resolved(
-                        "powerpoint.slide_count",
-                        json!(slides.len()),
-                        Confidence::Exact,
-                        path,
-                        "ppt/presentation.xml",
-                    ));
-                    output.push(Evidence::resolved(
-                        "powerpoint.hidden_slide_count",
-                        json!(hidden),
-                        Confidence::Exact,
-                        path,
-                        "ppt/presentation.xml",
-                    ));
-                    match first_element_attributes(&xml, "sldsz").and_then(parse_slide_size) {
+                    let (root, count) = presentation_tree(&xml, false, &mut || {
+                        context.check_time().err().map(|e| e.to_string())
+                    })
+                    .map_err(|e| match e {
+                        TreeError::Budget(m) | TreeError::TooLarge(m) => {
+                            DeckProbeError::BudgetExceeded(m)
+                        }
+                        TreeError::Malformed(m) => DeckProbeError::MalformedInput(m),
+                    })?;
+                    if !root.is(Ns::P, "presentation") {
+                        return Err(DeckProbeError::MalformedInput(
+                            "expected presentation root".into(),
+                        ));
+                    }
+                    context.check_time()?;
+                    if Self::slide_count_path(request) != "app-properties" {
+                        output.push(Evidence::resolved(
+                            "powerpoint.slide_count",
+                            json!(count),
+                            Confidence::Exact,
+                            path,
+                            "ppt/presentation.xml",
+                        ));
+                    }
+                    match root.child(Ns::P, "sldSz").and_then(parse_slide_size) {
                         Some((width, height)) => {
                             let divisor = gcd(width, height).max(1);
                             let orientation = match width.cmp(&height) {
@@ -663,11 +761,10 @@ fn count_parts(names: &[String], prefix: &str, suffix: &str) -> usize {
         .count()
 }
 
-fn parse_slide_size(attributes: std::collections::BTreeMap<String, String>) -> Option<(u64, u64)> {
-    Some((
-        attributes.get("cx")?.parse().ok()?,
-        attributes.get("cy")?.parse().ok()?,
-    ))
+fn parse_slide_size(size: &Node) -> Option<(u64, u64)> {
+    let width = size.attr("cx")?.parse().ok()?;
+    let height = size.attr("cy")?.parse().ok()?;
+    (width > 0 && height > 0).then_some((width, height))
 }
 
 fn gcd(mut left: u64, mut right: u64) -> u64 {
@@ -677,4 +774,29 @@ fn gcd(mut left: u64, mut right: u64) -> u64 {
         right = next;
     }
     left
+}
+
+fn presentation_tree(
+    xml: &str,
+    keep_ids: bool,
+    budget: &mut dyn FnMut() -> Option<String>,
+) -> std::result::Result<(Node, usize), TreeError> {
+    // Only the canonical p:presentation/p:sldIdLst lists slides.
+    // Section lists (p14:sectionLst) reference the same IDs again.
+    let mut count = 0usize;
+    let root = parse_projected(xml, budget, |parents, ns, name| {
+        if ns != Ns::P {
+            return false;
+        }
+        match parents {
+            [root] if name == b"sldIdLst" => root.child(Ns::P, "sldIdLst").is_none(),
+            [_] if name == b"sldSz" => true,
+            [_, list] if list.is(Ns::P, "sldIdLst") && name == b"sldId" => {
+                count += 1;
+                keep_ids
+            }
+            _ => false,
+        }
+    })?;
+    Ok((root, count))
 }

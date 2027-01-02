@@ -40,6 +40,23 @@ export class WasmEngine implements Engine {
     const sdk = await this.#load();
     let report: unknown;
     try {
+      // Older SDKs ignore unknown options. Never silently drop a requested check.
+      if (request.require_extension_match && !("detection" in (await sdk.formats()))) {
+        return {
+          exitCode: 1,
+          json: {
+            schema_version: 2,
+            tool_version: await sdk.version(),
+            status: "error",
+            error: {
+              code: "INVALID_REQUEST",
+              exit_code: 1,
+              message:
+                "require_extension_match needs a content-first engine. Set DECKPROBE_MCP_BIN to a compatible build.",
+            },
+          },
+        };
+      }
       report = await sdk.probeFile(path, sdkOptions(request));
     } catch (error) {
       throw new ServerError(
@@ -81,7 +98,13 @@ function wrap(json: unknown): EngineOutcome {
 function sdkOptions(request: ProbeRequest): Parameters<DeckProbeSdk["probeFile"]>[1] {
   const budget = request.budget;
   return {
+    ...(request.slides
+      ? { targets: ["slide_summary"], formatOptions: { "powerpoint.slides": request.slides } }
+      : {}),
     ...(request.targets ? { targets: request.targets } : {}),
+    ...(request.optional_targets ? { optionalTargets: request.optional_targets } : {}),
+    ...(request.input_format ? { inputFormat: request.input_format } : {}),
+    ...(request.require_extension_match ? { requireExtensionMatch: true } : {}),
     ...(request.level ? { level: request.level } : {}),
     ...(request.min_confidence ? { minimumConfidence: request.min_confidence } : {}),
     ...(request.target_confidence ? { targetConfidence: request.target_confidence } : {}),

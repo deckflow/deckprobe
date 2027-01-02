@@ -9,5 +9,6 @@ pub use error::{DeckProbeError, Result};
 pub use model::*;
 pub use planner::plan_paths;
 pub use source::{
-    BoxedProbeReader, BudgetedReader, MemorySource, ProbeContext, ProbeReader, ProbeSource,
+    BoxedProbeReader, BudgetedReader, MemorySource, Prepared, ProbeContext, ProbeReader,
+    ProbeSource,
 };

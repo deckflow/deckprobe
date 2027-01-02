@@ -23,6 +23,11 @@ deckprobe targets pptx
 deckprobe -t slide_count deck.pptx
 ```
 
+DeckProbe selects the driver from the contents. Probe anonymous bytes with
+`deckprobe -t page_count - < report.pdf`. For renamed files, check `driver.profile`
+and `diagnostics`. Use `-f pptx` to require a profile or `--require-extension-match`
+to require a compatible filename.
+
 Read `results["powerpoint.slide_count"].value` when the target status is `resolved`. Check the exit code and target status for partial results. A missing value is unknown.
 
 This is the same native binary the standalone installers ship, so every flag,

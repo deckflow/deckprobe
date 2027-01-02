@@ -2,71 +2,119 @@
 
 # DeckProbe
 
-**Open-source document inspection by [DeckFlow](https://deckflow.com).**
+**English** · [简体中文](docs/i18n/zh-CN/README.md) · [日本語](docs/i18n/ja/README.md) · [한국어](docs/i18n/ko/README.md)
 
-Count pages, slides or sheets and check file metadata locally. No account, license key or upload required.
+**The ffprobe for documents.**
+
+Inspect PDF, Microsoft Office and Apple iWork files locally. Get JSON you can trace back to the file.
 
 [![CI](https://github.com/deckflow/deckprobe/actions/workflows/ci.yml/badge.svg)](https://github.com/deckflow/deckprobe/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2f80ed.svg)](LICENSE)
 [![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange.svg)](https://www.rust-lang.org/)
 
-[Quickstart](#quickstart) · [CLI reference](docs/CLI-REFERENCE.md) · [Skills](skills/README.md) · [Local MCP](#mcp-server) · [Browser demo](https://deckflow.github.io/deckprobe/) · [Releases](https://github.com/deckflow/deckprobe/releases)
+[Quickstart](#quickstart) · [Benchmarks](#benchmarks) · [Formats](#supported-formats) · [CLI reference](docs/CLI-REFERENCE.md) · [Skills](skills/README.md) · [Local MCP](#mcp-server) · [Browser demo](https://deckflow.github.io/deckprobe/) · [Releases](https://github.com/deckflow/deckprobe/releases)
 
 </div>
 
-DeckProbe does for documents what `ffprobe` does for audio and video. Give it a PDF, Microsoft Office or Apple iWork file and ask a specific question. The result is JSON with the value, confidence, evidence and cost of reading it. You can use DeckProbe on its own, in CI or in an agent workflow.
+How many slides are in this deck? How many pictures are on slide 3? Which objects use the same image?
 
-With Node.js 20 or later, try a PDF you can read:
-
-```sh
-npx deckprobe -t page_count report.pdf
-```
-
-The first run may download the package and its native dependency. Inspection runs on your machine. Check `results["pdf.page_count"].status` before using `value`. A missing count is unknown. The [CLI reference](docs/CLI-REFERENCE.md) explains partial results and exit codes.
-
-## Where DeckProbe fits
-
-[DeckFlow](https://deckflow.com) uses DeckProbe for documents and FFprobe for media. Both help decide what to do before more expensive work starts. DeckProbe runs independently of DeckFlow and FFprobe. Its open-source engine needs no paid plan or hosted service.
-
-| Task | Start here |
-| --- | --- |
-| Count slides or check a file for encryption or macro indicators | [DeckProbe CLI](#quickstart) · [npm](https://www.npmjs.com/package/deckprobe) |
-| Give an agent local inspection instructions | [Skills](skills/README.md) · [local stdio MCP](packages/mcp/README.md#install) |
-| Inspect documents in a Node.js app or browser | [JavaScript and WebAssembly](#npm-package) · [try the demo](https://deckflow.github.io/deckprobe/) |
-| Inspect audio or video streams | [FFprobe](https://ffmpeg.org/ffprobe.html) |
-| Extract text or generate page images | [DeckOps](https://github.com/deckflow/deckops) for cloud processing or [DeckRender](https://github.com/deckflow/deckrender) for rendering with a supported local engine |
-
-DeckProbe reports facts. It never submits a file to another service, renders pages or starts OCR. A macro indicator alone cannot determine whether a file is safe.
-
-## Why DeckProbe
-
-| Need | What DeckProbe does |
-|---|---|
-| Fast, focused inspection | Runs only the paths needed for targets such as page count or slide count. |
-| Agent-friendly automation | Emits deterministic schema-v2 JSON for success, partial results, and errors, with stable codes and target-level evidence. |
-| Predictable work | Enforces physical-read, decompression, archive-entry, and wall-clock budgets. |
-| Broad PDF compatibility | Uses normal parsing first, then bounded safe xref normalization/reconstruction for common damaged-but-readable PDFs. |
-| Modern and Legacy Office | Reads OOXML plus `.doc`, `.xls`, and `.ppt` metadata and core statistics through the same target vocabulary. |
-| Modern Apple iWork | Validates and inspects `.key`, `.numbers`, and `.pages` ZIP/IWA packages through bounded Snappy and Protobuf paths. |
-| Format safety | Routes by filename extension, then verifies the container and required internal main part before reporting values. |
-
-The native CLI needs no Python, JVM, Microsoft Office installation, or external
-PDF library at runtime. The browser SDK runs the same engine locally through
-WebAssembly and does not upload document bytes.
+DeckProbe answers each question at a different depth. Ask for a count and get the source that supports it. Ask for objects and get their IDs, positions and references. Your agent can decide what to do next without starting Office, rendering pages or uploading a file.
 
 ## Quickstart
 
-Use Node.js 20 or newer to install [deckprobe](https://www.npmjs.com/package/deckprobe). The first command downloads the CLI. Inspection reads your local file without uploading it.
+With Node.js 20+ and a local document, try one command. The first run downloads the package and its native dependency.
 
 ```sh
-npm install -g deckprobe
-deckprobe --version
-deckprobe --help
-deckprobe targets pptx
-deckprobe -t slide_count ./deck.pptx
+npx -y deckprobe -t page_count report.pdf
+npx -y deckprobe -t slide_count -C slide_count=exact deck.pptx
 ```
 
-Replace `./deck.pptx` with your file. JSON is the default. Read `results["powerpoint.slide_count"].value` only when that target is resolved. For a missing file, check the path and the nonzero exit status. See [the task guide](skills/deckprobe-count-slides/SKILL.md) for partial results.
+The second command counts entries in the presentation’s slide list. Here is the actual `results["powerpoint.slide_count"]` entry from a two-slide test file.
+
+```json
+{
+  "target": "powerpoint.slide_count",
+  "status": "resolved",
+  "value": 2,
+  "confidence": "exact",
+  "confidence_score": 1.0,
+  "path": "powerpoint.presentation_xml",
+  "source": "ppt/presentation.xml"
+}
+```
+
+The distinction matters when a saved statistic is stale. An agent can cite the slide list, accept a saved value when appropriate, or report that the answer is unknown. A missing count must never become zero.
+
+Install once with `npm install -g deckprobe` to use the shorter commands below. For features from the current source tree, run `cargo install --locked --path crates/deckprobe-cli` at the repository root. Check `deckprobe targets pptx` for `slide_summary` and `deckprobe formats` for `detection.policy` set to `content_first`.
+
+### Choose the smallest useful answer
+
+| Question | Command |
+| --- | --- |
+| What is this upload, and does the name agree? | `deckprobe -t format_profile,extension_matches --view values upload` |
+| Who wrote the document, and when was it last modified? | `deckprobe -t author -o modified_at report.docx` |
+| How many pictures, charts and tables are on slide 3? | `deckprobe --slides 3 --view values deck.pptx` |
+| Which objects are there? | `deckprobe --slides 3 -t slide_objects deck.pptx` |
+| What can I ask about a workbook? | `deckprobe targets xlsx` |
+| What would the engine read? | `deckprobe --plan -t @summary deck.pptx` |
+
+### Ask about a presentation
+
+Ask for the object list, the slide summary and the document count in one request.
+
+```sh
+deckprobe --slides 3 -t slide_objects -o slide_summary,slide_count deck.pptx
+```
+
+`-t` requests a result. `-o` asks for extra fields only when the chosen paths already cover them. Here, the object scan can also return the document's slide count and a breakdown of slide 3. Two placements of one picture count twice. Artwork inherited from a layout or master is outside this slide-local inventory.
+
+Check `status`, each inventory’s `complete` flag and `selection.unavailable` before treating the answer as exhaustive. See [slide summaries](docs/CLI-REFERENCE.md#powerpoint-slide-summaries).
+
+## Benchmarks
+
+**One scan, three answers.** On a synthetic 100-slide deck, requesting the slide count and slide summary alongside the object list added **zero decompressed bytes**. The combined query and the object-only query both ran the same path.
+
+| Query | Median | p95 | Bytes decompressed |
+| --- | ---: | ---: | ---: |
+| Count slides | 3.335 ms | 4.377 ms | 3,353 |
+| Summarize slide 50 | 3.395 ms | 3.780 ms | 18,152 |
+| Summarize all 100 slides | 5.188 ms | 5.533 ms | 165,068 |
+| List objects on slide 50 | 3.457 ms | 3.944 ms | 18,152 |
+| List objects, summarize slide 50 and count slides | 3.490 ms | 4.568 ms | 18,152 |
+
+<details>
+<summary>Reproduce these measurements and understand their limits</summary>
+
+The [benchmark script](scripts/bench_slides.py) builds a minimal PPTX with 20 picture elements per slide, 2,000 total, and no image payloads. These measurements used a local release build on macOS arm64. Each case starts a fresh CLI process, discards one warm-up and measures 30 runs through JSON decoding. p95 is the 29th sorted observation. Expanded bytes come from the engine's decompression counter.
+
+```sh
+cargo build --locked --release -p deckprobe
+python3 scripts/bench_slides.py
+```
+
+This measures the cost of reading document structure on one machine. Real documents vary in XML complexity, archive size and storage latency. The numbers exclude package installation and MCP transport. They do not predict PDF or iWork performance.
+
+</details>
+
+## Where DeckProbe fits
+
+| Workflow | Start here |
+| --- | --- |
+| Check a document before a CI job | [CLI recipes](#common-recipes) · [JSON contract](#json-contract) |
+| Give an agent a local tool | [Agent skills](skills/README.md) · [MCP server](#mcp-server) |
+| Inspect bytes inside an application | [Node.js](#npm-package) · [Browser SDK](#browser-sdk) · [Live demo](https://deckflow.github.io/deckprobe/) |
+| Choose an inspection tool for mixed uploads | [DeckFlow](https://deckflow.com) uses DeckProbe for documents and [FFprobe](https://ffmpeg.org/ffprobe.html) for audio and video. |
+
+## Why DeckProbe
+
+- **Evidence for each answer.** Inspect the data source and confidence before relying on a value. Require exact evidence for one field while accepting saved metadata for others.
+- **Bounded work.** Set limits for physical reads, decompression, archive entries and elapsed time. Inspect the actual cost in the report.
+- **Local execution.** The native CLI runs without Python, a JVM or Office. The browser SDK uses WebAssembly. Neither needs a hosted service.
+- **Predictable failure handling.** Keep usable results from a partial report. Add `--strict` to fail a CI step when required fields remain unresolved.
+
+DeckProbe does not execute macros or follow external references. A clean indicator cannot establish that a file is safe. Read the [limitations](#current-limitations) and [security policy](SECURITY.md) before handling untrusted inputs.
+
+## Installation
 
 ### Install from source
 
@@ -76,6 +124,9 @@ directory, so it normally does not require administrator privileges:
 
 ```sh
 cargo install --git https://github.com/deckflow/deckprobe --locked deckprobe
+
+# To install from a local checkout instead, run this at its root.
+cargo install --locked --path crates/deckprobe-cli
 ```
 
 ### Install a prebuilt release
@@ -84,6 +135,9 @@ The installers choose the matching CPU and platform archive and install into
 the Cargo user directory. Installing there does not require administrator
 privileges. Use an elevated shell only when deliberately installing into a
 system directory.
+
+<details>
+<summary>Platform installers, checksums and release verification</summary>
 
 #### macOS (Apple Silicon or Intel)
 
@@ -166,15 +220,16 @@ deckprobe -t slide_count -o orientation,aspect_ratio \
   -C slide_count=x deck.pptx
 ```
 
-Probe one raw document from stdin by supplying the logical filename used for
-format routing:
+Probe stdin directly. Supply an optional display name with `-n` when you want
+to check a filename against the detected format.
 
 ```sh
-cat report.pdf | deckprobe -n report.pdf -
+deckprobe -t page_count - < report.pdf
+deckprobe -n incoming.docx -t format_profile,extension_matches - < deck.pptx
 ```
 
-Process multiple paths or named base64 payloads as JSONL. DeckProbe writes one
-compact schema-v2 result for each non-empty input line:
+Process paths or base64 payloads as JSONL. Each non-empty input line produces
+a compact schema-v2 result.
 
 ```sh
 printf '%s\n' \
@@ -184,6 +239,8 @@ printf '%s\n' \
 
 When a valid JSONL record fails, the error envelope echoes its optional `id`
 and original `path` under `input`.
+
+</details>
 
 ## Use from a coding agent
 
@@ -250,7 +307,9 @@ claude mcp add --env DECKPROBE_MCP_ROOTS="$PWD/inspection" --transport stdio dec
 
 Check `tools/list` for `probe`, `probe_batch`, `list_formats` and `list_targets`.
 Call `list_targets` with `{"format":"pptx"}` before inspecting a presentation.
-The server pins its own engine and ships independently of the CLI. Its MCP
+The server pins its own engine and ships independently of the CLI. To use this
+checkout, set `DECKPROBE_MCP_BIN` to the absolute path of the built CLI and
+verify that `list_formats` advertises `content_first`. Its MCP
 Registry identifier is `io.github.deckflow/deckprobe`. Agents with shell access
 can also use the [CLI skill](skills/deckprobe/SKILL.md).
 
@@ -293,6 +352,9 @@ import { probeFile } from "deckprobe";
 const report = await probeFile("deck.pptx", { targets: ["@summary"] });
 ```
 
+<details>
+<summary>Migration from the scoped npm package</summary>
+
 ### Migrating from `@deckflow/deckprobe`
 
 Use `deckprobe` for new installs. The old scoped package is unavailable on public npm. Update the dependency and regenerate the affected lockfile entries.
@@ -306,6 +368,8 @@ Use `deckprobe` for new installs. The old scoped package is unavailable on publi
 The command, the API, the report schema, and the subpath exports are
 unchanged. Uninstall a global `@deckflow/deckprobe` first so only one
 `deckprobe` is on `PATH`.
+
+</details>
 
 ### Browser SDK
 
@@ -321,6 +385,9 @@ inputs; document bytes do not leave the browser.
 `probe()` initializes WASM lazily. Call `initDeckProbe()` during application
 startup or idle time when the first user interaction should use the warm path.
 
+<details>
+<summary>TypeScript examples for the browser and worker</summary>
+
 ```ts
 import { initDeckProbe, probe } from "deckprobe";
 
@@ -335,7 +402,7 @@ const report = await probe(file, {
 | Input | Filename handling |
 |---|---|
 | `File` | Uses `File.name` automatically. |
-| `Blob`, `ArrayBuffer`, `Uint8Array` | Pass `name` with a filename extension so DeckProbe can route the format. |
+| `Blob`, `ArrayBuffer`, `Uint8Array` | Optional `name` enables a filename check. Omit it to probe anonymous bytes. |
 
 For example, probe fetched bytes with an explicit logical filename:
 
@@ -374,6 +441,8 @@ verify that the application's bundler preserves module-worker URLs. Calling
 the main entry point for discovery and integration tooling. See the
 [package guide](packages/sdk/js/README.md) for the complete API.
 
+</details>
+
 ### Bundler setup
 
 The package resolves its WebAssembly binary relative to its own JavaScript
@@ -397,9 +466,7 @@ fixes, the per-version error messages, and the CDN, sub-path, and CSP cases.
 
 ## Execution modes
 
-DeckProbe deliberately exposes different execution modes instead of treating
-every workload as a new process. Choose the mode that matches the lifetime of
-your application:
+Choose an execution mode that matches the lifetime of your application.
 
 | Mode | Best for | Lifecycle and trade-off |
 |---|---|---|
@@ -416,13 +483,16 @@ deep analysis.
 
 ## Common recipes
 
-Probe only low-cost identity targets:
+<details>
+<summary>CLI examples for metadata, security, inventories and batch processing</summary>
+
+Read the signature and the metadata needed to identify the container.
 
 ```sh
 deckprobe -l h -t @header suspicious.docx
 ```
 
-Require an exact slide count. The planner selects `presentation.xml` instead of the cheaper saved statistic:
+Require an exact slide count from the presentation structure.
 
 ```sh
 deckprobe -c x \
@@ -441,7 +511,7 @@ deckprobe -t drawing_objects -O stories=all report.docx
 deckprobe -t drawing_objects -O sheet=Sales book.xlsx
 ```
 
-Preview the selected paths without executing non-header probes:
+Identify the format and preview the selected paths without running them.
 
 ```sh
 deckprobe -P -t @default deck.pptx
@@ -489,39 +559,70 @@ Target presets are composable:
 The summary preset excludes statistics that currently require a full-file
 path; request those explicitly or through `@structure`.
 
+</details>
+
 ## Supported formats
+
+For PDFs, use `deckprobe -t encrypted,password_protected,page_tree_readable,page_count input.pdf`. An encrypted file may open without credentials. A verified page count says nothing about printing or copying permissions. See [PDF evidence](docs/PROBE-DESIGN.md#pdf-access-evidence).
+
+The CLI reports **45 applicable targets for PPTX**, **40 for XLSX**, **37 for DOCX** and **35 for PDF** in this source build. These counts include shared metadata fields and explicit inventories. They describe available queries across probe levels. Individual files can omit values.
+
+```sh
+deckprobe formats
+deckprobe targets pptx | jq '[.targets[] | select(.applicable)] | length'
+```
 
 | Driver | Profiles | Current inspection depth |
 |---|---|---|
 | PDF | `.pdf` | Header and Info metadata, page/object counts, xref type, signatures, links, attachments, JavaScript, forms, annotations, and XMP presence. |
 | Word | `.docx`, `.docm`, `.dotx`, `.dotm` | OPC metadata, saved statistics, opt-in medium-confidence deep text estimates, exact paragraph/table structure, security signals, comments, and image assets. |
 | Excel | `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, `.xlsb` | OPC metadata, worksheets/names/visibility, shared strings, tables, charts, pivots, security signals, and image assets; XLSB identity only. |
-| PowerPoint | `.pptx`, `.pptm`, `.ppsx`, `.ppsm`, `.potx`, `.potm` | OPC metadata, slides/hidden slides, masters/layouts/notes, slide size, security signals, charts, comments, images, and media. |
+| PowerPoint | `.pptx`, `.pptm`, `.ppsx`, `.ppsm`, `.potx`, `.potm` | OPC metadata, slide counts, per-slide summaries, object placements, motion, hidden slides, masters/layouts/notes, slide size, security signals, charts, comments, images, and media. |
 | Legacy Office | `.doc`, `.dot`, `.xls`, `.xlt`, `.ppt`, `.pps`, `.pot` | Validated CFB main streams, SummaryInformation metadata, macros, embedded-object signals, and core Word/Excel/PowerPoint statistics. |
 | Keynote | `.key` | Modern IWA identity/integrity plus slide canvas, orientation, hidden/notes/build/transition slide counts, and referenced table models. |
 | Numbers | `.numbers` | Modern IWA identity/integrity, exact ordered sheets, referenced table dimensions, hidden/filtered dimensions, and persisted formula definitions. |
 | Pages | `.pages` | Modern IWA identity/integrity, sections, page geometry, change tracking, body-text structural counts, cached pagination, and referenced table models. |
 
 The shared deep IWA path also exposes total archive-object counts, raw numeric
-message-type counts, and stable semantic object-class counts. The filename
-extension selects the driver path, after which DeckProbe verifies the container
-signature and format-specific root objects. Apple iWork support is intentionally
-limited to the modern ZIP/IWA generation; legacy XML packages containing
-`index.apxl` or `index.xml` return structured `UNSUPPORTED_FORMAT` JSON. A
-suffix/content mismatch returns `MALFORMED_INPUT`. Target discovery includes
-`applicable` and `supported_levels`, and scenario selectors only include targets
-backed by the selected driver's executable paths.
+message-type counts, and stable semantic object-class counts. Apple iWork support
+covers modern ZIP/IWA packages. Legacy XML packages with `index.apxl` or
+`index.xml` return `UNSUPPORTED_FORMAT`.
+
+### Can I trust the extension?
+
+DeckProbe reads the file signature first. For shared containers it checks the
+Office main part and its content type, the iWork root objects, or the root
+streams of a compound file. A missing or misleading name still works.
+
+```sh
+deckprobe -t format_profile,extension,extension_matches --view values upload
+deckprobe --require-extension-match -t format_profile report.pdf
+```
+
+For a PPTX named `report.docx`, `driver.profile` is `pptx` and
+`document.extension_matches` is `false`. Diagnostics distinguish
+`EXTENSION_MISMATCH` from `EXTENSION_MISSING`. Use `-f pptx` to require the
+detected profile or `--require-extension-match` to require a compatible name.
+Both checks run after identification. Unresolved conflicts between document
+roots fail even when a filename suggests a winner. See the
+[identification rules](docs/CLI-REFERENCE.md#input-interpretation-and-format-options).
 
 ## How probing works
+
+[Four design principles](docs/PROBE-DESIGN.md) guide the engine. Prefer reliable evidence within the latency budget, support document, content and object queries, share reads, and adapt progressively to the file and the remaining budget. Optional fields reuse existing evidence. They should never trigger a costly scan or another parser. Metadata paths that require a whole PDF can expand from 16 MiB to 128 MiB and from 500 ms to at most 900 ms. Explicit limits take precedence. Check `BUDGET_EXPANDED` and `execution.actual_cost` for the decision and cost.
+
+**Scope** describes what you need. **Budget** limits what the engine may spend. A single slide's objects may be inexpensive to inspect even in a large presentation. A file-level question such as counting hidden slides can require reading every slide.
+
+For PowerPoint, the automatic count path prefers the presentation structure. For a count-only query, the engine may use saved statistics when its size and time estimates favor that path and your confidence threshold allows it. Use `-C slide_count=exact` to rule out that fallback. Ask for `hidden_slide_count` explicitly when you need it.
 
 ```text
 requested targets + confidence + budget
                   │
-          extension dispatcher
+       signature + container evidence
                   │
-       container + type validation
+       profile + filename diagnostics
                   │
-       lowest-cost valid probe plan
+       cost-aware shared probe plan
           ┌───────┼────────┬───────────┬────────────┐
          PDF     Word     Excel    PowerPoint    Apple iWork
                    \        |        /             │
@@ -534,22 +635,21 @@ Each driver owns its targets, format options, candidate paths, and parsing logic
 
 ### JSON contract
 
-Schema version 2 uses one JSON envelope on standard output. Top-level `status` is `ok`, `partial`, or `error`; errors include a stable code, message, and exit code. The tracked [JSON Schema](docs/deckprobe-report.schema.json) is suitable for generated clients and Agent tool contracts. Every requested target has an explicit status such as `resolved`, `estimated`, `planned`, `unknown`, `unsupported`, `budget_exceeded`, or `failed`. Resolved evidence includes:
+A schema-v2 report has a top-level `status` of `ok`, `partial` or `error`. Errors include a stable code, message and exit code. Use the [JSON Schema](docs/deckprobe-report.schema.json) for generated clients and agent tool contracts.
 
-- `value` and its target-defined type;
-- `confidence` and numeric `confidence_score`;
-- the executed `path` and evidence `source`;
-- deterministic physical-byte, expanded-byte, and random-read counters for the whole probe.
+A full report records the status of each requested field. Resolved fields include a typed `value`, a `confidence` label, a fixed `confidence_score`, the execution `path` and the evidence `source`. The score identifies a category. It does not estimate the probability that the answer is correct.
 
-`confidence` records how strong the evidence for a value is — `exact` when it was read from the
-authoritative structure, `high` when it came from a statistic the authoring application saved,
-`medium` when it was inferred from a proxy. The paired `confidence_score` is a **fixed constant per
-label** (`0.4`, `0.7`, `0.95`, `1.0`), not a calibrated probability: `0.95` does not mean the value
-is right 95% of the time. Likewise `partial` only means some requested target was unresolved — the
-other results are still valid, and it is not a verdict on the document's health. See
-[Reading confidence and partial results](docs/CLI-REFERENCE.md#reading-confidence-and-partial-results).
+| Confidence | Score | Example |
+| --- | ---: | --- |
+| `exact` | 1.0 | Count from a presentation’s slide list |
+| `high` | 0.95 | Saved Office document statistics |
+| `medium` | 0.7 | Word count estimated from text runs |
+| `low` | 0.4 | Legacy Office template hint from the filename |
+| `none` | 0.0 | No usable evidence |
 
-Wall-clock `elapsed_ms` is omitted by default so identical inputs and options produce byte-identical JSON. Add `--telemetry` when timing is needed.
+For a `partial` report, keep the usable results and check `execution.unresolved_targets`. See [Reading confidence and partial results](docs/CLI-REFERENCE.md#reading-confidence-and-partial-results).
+
+`execution.actual_cost` records physical bytes, expanded bytes and random reads for the whole probe, including format identification. Add `--telemetry` to include `elapsed_ms`.
 
 Use `--strict` when unresolved targets should make the command exit non-zero.
 Use `--view values` when a compact target-to-value map is preferable to the
@@ -620,7 +720,11 @@ checks, workspace tests, the Browser SDK contract tests, and a
 correctness-and-performance comparison against the previous release—before it
 is published to this repository.
 
-Contributions are welcome—read [CONTRIBUTING.md](CONTRIBUTING.md). Treat every input document as untrusted and report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+## Contributing
+
+A useful bug report includes the CLI version, command, expected result, actual evidence and a minimal synthetic file. Remove private data before sharing reports. For performance regressions, include `--telemetry`, platform details and the command used to reproduce the measurement.
+
+See [contributor guidance](CONTRIBUTING.md), [release history](CHANGELOG.md) and [open issues](https://github.com/deckflow/deckprobe/issues). Report security issues [privately](SECURITY.md).
 
 ## License
 

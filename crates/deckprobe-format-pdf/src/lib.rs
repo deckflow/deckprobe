@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use deckprobe_core::{
     Confidence, DeckProbeError, Evidence, ExecutionPlan, FormatDriver, FormatProfile, OptionSpec,
@@ -45,6 +46,13 @@ impl PdfDriver {
                 "pdf.page_count",
                 "Page tree leaf count",
                 "u64|null",
+                Format,
+                Metadata,
+            ),
+            TargetSpec::new(
+                "pdf.page_tree_readable",
+                "Page tree verified without user credentials",
+                "bool|null",
                 Format,
                 Metadata,
             ),
@@ -238,7 +246,7 @@ impl FormatDriver for PdfDriver {
 
     fn paths(&self, request: &ProbeRequest) -> Result<Vec<PathDescriptor>> {
         self.validate_options(request)?;
-        Ok(vec![
+        let mut paths = vec![
             PathDescriptor::new(
                 "pdf.header",
                 Self::identity_targets(),
@@ -251,6 +259,7 @@ impl FormatDriver for PdfDriver {
                 &[
                     "security.encrypted",
                     "security.has_macros",
+                    "pdf.page_tree_readable",
                     "pdf.page_count",
                     "pdf.object_count",
                     "pdf.xref_type",
@@ -288,7 +297,37 @@ impl FormatDriver for PdfDriver {
                 Confidence::High,
                 110,
             ),
-        ])
+        ];
+        // Do this before planning so --plan and execution agree. A shared
+        // buffer alone does not pay for an extra tree or object traversal.
+        if !request.optional_targets.is_empty() {
+            let pages = request.targets.contains("pdf.page_count")
+                || request.targets.contains("pdf.page_tree_readable");
+            let objects = request.targets.iter().any(|t| uses_object_scan(t));
+            for path in &mut paths {
+                if path.id == "pdf.document_structure"
+                    && request
+                        .optional_targets
+                        .contains("security.password_protected")
+                {
+                    path.targets.push("security.password_protected".into());
+                }
+                path.targets.retain(|t| {
+                    !request.optional_targets.contains(t)
+                        || match t.as_str() {
+                            "pdf.page_count" | "pdf.page_tree_readable" => pages,
+                            "pdf.annotation_count" | "pdf.form_field_count" => false,
+                            t if uses_object_scan(t) => objects,
+                            _ => true,
+                        }
+                });
+            }
+        }
+        Ok(paths)
+    }
+
+    fn requires_full_input(&self, plan: &ExecutionPlan) -> bool {
+        plan.paths.iter().any(|path| path != "pdf.header")
     }
 
     fn validate_options(&self, request: &ProbeRequest) -> Result<()> {
@@ -317,11 +356,24 @@ impl FormatDriver for PdfDriver {
         request: &ProbeRequest,
         plan: &ExecutionPlan,
     ) -> Result<Vec<Evidence>> {
-        let needs_document = plan.paths.iter().any(|path| path != "pdf.header");
+        self.execute_adaptive(context, request, &mut plan.clone())
+    }
+
+    fn execute_adaptive(
+        &self,
+        context: &mut ProbeContext,
+        request: &ProbeRequest,
+        plan: &mut ExecutionPlan,
+    ) -> Result<Vec<Evidence>> {
+        let wants = |target: &str| {
+            request.targets.contains(target) || plan.piggyback_targets.iter().any(|s| s == target)
+        };
+        let needs_document = self.requires_full_input(plan);
         let session = needs_document
             .then(|| PdfSession::open(context, request))
             .transpose()?;
         let mut output = Vec::new();
+        let mut feature_path = None;
         for path in &plan.paths {
             context.check_time()?;
             match path.as_str() {
@@ -330,7 +382,8 @@ impl FormatDriver for PdfDriver {
                     let bytes = if let Some(session) = &session {
                         session.bytes.as_slice()
                     } else {
-                        owned = context.read_prefix(8192)?;
+                        let length = if wants("pdf.linearized") { 8192 } else { 8 };
+                        owned = context.read_prefix(length)?;
                         owned.as_slice()
                     };
                     output.extend(deckprobe_core::identity_evidence(
@@ -350,7 +403,7 @@ impl FormatDriver for PdfDriver {
                     ));
                     output.push(Evidence::resolved(
                         "pdf.linearized",
-                        contains_ascii(bytes, b"/Linearized"),
+                        contains_ascii(&bytes[..bytes.len().min(8192)], b"/Linearized"),
                         Confidence::High,
                         path,
                         "first 8 KiB",
@@ -374,27 +427,21 @@ impl FormatDriver for PdfDriver {
                             path,
                             "PDF does not contain Office VBA projects",
                         ),
-                        Evidence::resolved(
-                            "pdf.page_count",
-                            json!(session.document.get_pages().len()),
-                            Confidence::Exact,
-                            path,
-                            "PDF page tree",
-                        ),
-                        Evidence::resolved(
-                            "pdf.object_count",
-                            json!(session.document.objects.len()),
-                            Confidence::Exact,
-                            path,
-                            "PDF xref/object map",
-                        ),
-                        Evidence::resolved(
-                            "pdf.xref_type",
-                            detect_xref_type(&session.bytes),
-                            Confidence::Exact,
-                            path,
-                            "xref syntax",
-                        ),
+                        if encrypted && session.document.catalog().is_err() {
+                            Evidence::unresolved(
+                                "pdf.object_count",
+                                deckprobe_core::TargetStatus::Unknown,
+                                path,
+                            )
+                        } else {
+                            Evidence::resolved(
+                                "pdf.object_count",
+                                json!(session.document.objects.len()),
+                                Confidence::Exact,
+                                path,
+                                "PDF xref/object map",
+                            )
+                        },
                         Evidence::resolved(
                             "pdf.repaired",
                             session.repaired,
@@ -403,10 +450,28 @@ impl FormatDriver for PdfDriver {
                             session.repair_source,
                         ),
                     ]);
+                    if wants("pdf.xref_type") {
+                        output.push(match xref_type(&session.document, &session.bytes) {
+                            Some(kind) => Evidence::resolved(
+                                "pdf.xref_type",
+                                kind,
+                                Confidence::Exact,
+                                path,
+                                "parsed cross-reference section",
+                            ),
+                            None => Evidence::unresolved(
+                                "pdf.xref_type",
+                                deckprobe_core::TargetStatus::Unknown,
+                                path,
+                            ),
+                        });
+                    }
                 }
                 "pdf.info_dictionary" => {
                     let session = session.as_ref().expect("PDF session");
-                    let info = info_dictionary(&session.document);
+                    let info = document_content_available(&session.document)
+                        .then(|| info_dictionary(&session.document))
+                        .flatten();
                     for (target, key) in [
                         ("document.title", b"Title".as_slice()),
                         ("document.subject", b"Subject".as_slice()),
@@ -418,8 +483,11 @@ impl FormatDriver for PdfDriver {
                         ("document.application", b"Producer".as_slice()),
                         ("document.application_version", b"Creator".as_slice()),
                     ] {
+                        if !wants(target) {
+                            continue;
+                        }
                         output.push(
-                            match info.as_ref().and_then(|dictionary| {
+                            match info.and_then(|dictionary| {
                                 object_text(&session.document, dictionary.get(key).ok()?)
                             }) {
                                 Some(value) => Evidence::resolved(
@@ -442,7 +510,20 @@ impl FormatDriver for PdfDriver {
                 | "pdf.deep_document_features"
                 | "pdf.active_content_assessment" => {
                     let session = session.as_ref().expect("PDF session");
-                    output.extend(feature_evidence(session, request, path));
+                    if feature_path.is_some() {
+                        continue;
+                    }
+                    feature_path = Some(path.as_str());
+                    output.extend(feature_evidence(
+                        &session.document,
+                        request
+                            .targets
+                            .iter()
+                            .chain(&plan.piggyback_targets)
+                            .map(String::as_str)
+                            .filter(|t| *t != "security.password_protected"),
+                        path,
+                    ));
                 }
                 other => {
                     return Err(DeckProbeError::InvalidRequest(format!(
@@ -451,18 +532,237 @@ impl FormatDriver for PdfDriver {
                 }
             }
         }
+        if let Some(session) = session {
+            let pages = plan.paths.iter().any(|s| s == "pdf.document_structure")
+                && (wants(COUNT) || wants(TREE));
+            let password = wants(PASSWORD);
+            if pages || password {
+                let (access, fallback) =
+                    session.access(context, pages, request.targets.contains(PASSWORD))?;
+                let path = if fallback {
+                    COMPAT
+                } else {
+                    "pdf.document_structure"
+                };
+                if password {
+                    let password_path = if fallback {
+                        COMPAT
+                    } else {
+                        feature_path.unwrap_or(path)
+                    };
+                    output.push(access.evidence(PASSWORD, password_path));
+                }
+                if pages {
+                    for target in [COUNT, TREE] {
+                        if wants(target) {
+                            output.push(access.evidence(target, path));
+                        }
+                    }
+                }
+                if fallback {
+                    plan.paths.push(COMPAT.into());
+                    plan.estimated_cost += 100;
+                }
+            }
+        }
+        context.check_time()?;
         Ok(output)
     }
 }
 
+// lopdf's page iterator skips unreadable children. Only claim an exact
+// count after visiting every reachable node, including empty page trees.
+fn checked_page_count(document: &Document) -> Option<usize> {
+    let root = document
+        .catalog()
+        .ok()?
+        .get(b"Pages")
+        .ok()?
+        .as_reference()
+        .ok()?;
+    walk_pages(root, document.objects.len(), |id, pending| {
+        let node = document.get_dictionary(id).ok()?;
+        match node.get(b"Type").ok()?.as_name().ok()? {
+            b"Page" => Some(PageNode::Leaf),
+            b"Pages" => {
+                let (_, kids) = document.dereference(node.get(b"Kids").ok()?).ok()?;
+                for kid in kids.as_array().ok()? {
+                    if pending.len() >= document.objects.len() {
+                        return None;
+                    }
+                    pending.push(kid.as_reference().ok()?);
+                }
+                Some(PageNode::Branch)
+            }
+            _ => None,
+        }
+    })
+}
+
+enum PageNode {
+    Leaf,
+    Branch,
+}
+
+// Both readers must visit the actual Kids graph. A tolerant reader's
+// recovered list can include orphan pages or non-page dictionaries.
+fn walk_pages<Id: Ord + Copy>(
+    root: Id,
+    limit: usize,
+    mut read: impl FnMut(Id, &mut Vec<Id>) -> Option<PageNode>,
+) -> Option<usize> {
+    let mut pending = vec![root];
+    let mut visited = BTreeSet::new();
+    let mut count = 0;
+    while let Some(id) = pending.pop() {
+        if !visited.insert(id) {
+            return None;
+        }
+        match read(id, &mut pending)? {
+            PageNode::Leaf if id == root => return None,
+            PageNode::Leaf => count += 1,
+            PageNode::Branch => {}
+        }
+        if visited.len() + pending.len() > limit {
+            return None;
+        }
+    }
+    Some(count)
+}
+
 struct PdfSession {
-    bytes: Vec<u8>,
+    bytes: Rc<Vec<u8>>,
+    max_objects: usize,
     document: Document,
     repaired: bool,
     repair_source: &'static str,
 }
 
+const COMPAT: &str = "pdf.compatibility";
+
+const PASSWORD: &str = "security.password_protected";
+const COUNT: &str = "pdf.page_count";
+const TREE: &str = "pdf.page_tree_readable";
+
+#[derive(Debug, Clone, Copy)]
+enum Access {
+    Opened(Option<usize>),
+    Locked,
+    Unknown,
+}
+
+impl Access {
+    fn evidence(self, target: &str, path: &str) -> Evidence {
+        let (value, source) = match (self, target) {
+            (Self::Opened(_), PASSWORD) => {
+                (json!(false), "PDF opened without supplied credentials")
+            }
+            (Self::Locked, PASSWORD) => (json!(true), "PDF requires credentials"),
+            (Self::Locked, TREE) => (json!(false), "PDF requires credentials"),
+            (Self::Opened(Some(n)), COUNT) => (json!(n), "Verified PDF page tree"),
+            (Self::Opened(Some(_)), TREE) => (json!(true), "Verified PDF page tree"),
+            _ => return Evidence::unresolved(target, deckprobe_core::TargetStatus::Unknown, path),
+        };
+        Evidence::resolved(target, value, Confidence::Exact, path, source)
+    }
+}
+
+fn compatibility_access(bytes: Rc<Vec<u8>>, limit: usize, pages: bool) -> Access {
+    use hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
+    match Pdf::new(bytes) {
+        Ok(pdf) if pdf.len() <= limit => {
+            Access::Opened(pages.then(|| compatible_count(&pdf, limit)).flatten())
+        }
+        Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected)) => Access::Locked,
+        _ => Access::Unknown,
+    }
+}
+
+fn compatible_count(pdf: &hayro_syntax::Pdf, limit: usize) -> Option<usize> {
+    use hayro_syntax::object::{Array, Dict, Name, ObjectIdentifier};
+    let xref = pdf.xref();
+    let catalog = xref.get::<Dict<'_>>(xref.root_id())?;
+    if catalog.get::<Name<'_>>(b"Type")?.as_str() != "Catalog" {
+        return None;
+    }
+    let root = ObjectIdentifier::from(catalog.get_ref(b"Pages")?);
+    let pages = xref.get::<Dict<'_>>(root)?;
+    let declared = usize::try_from(pages.get::<i32>(b"Count")?).ok()?;
+    if declared == 0 || declared > limit {
+        return None;
+    }
+    let count = walk_pages(root, limit, |id, pending| {
+        let node = xref.get::<Dict<'_>>(id)?;
+        match node.get::<Name<'_>>(b"Type")?.as_str() {
+            "Page" => Some(PageNode::Leaf),
+            "Pages" => {
+                for kid in node.get::<Array<'_>>(b"Kids")?.raw_iter() {
+                    if pending.len() >= limit {
+                        return None;
+                    }
+                    pending.push(kid.as_obj_ref()?.into());
+                }
+                Some(PageNode::Branch)
+            }
+            _ => None,
+        }
+    })?;
+    (count == declared).then_some(count)
+}
+
 impl PdfSession {
+    fn access(
+        &self,
+        context: &ProbeContext,
+        pages: bool,
+        require_password: bool,
+    ) -> Result<(Access, bool)> {
+        let doc = &self.document;
+        if document_content_available(doc) {
+            return Ok((
+                Access::Opened(pages.then(|| checked_page_count(doc)).flatten()),
+                false,
+            ));
+        }
+        let primary = if require_password {
+            match doc.authenticate_password("") {
+                Ok(()) => Access::Opened(None),
+                Err(lopdf::Error::Decryption(
+                    lopdf::encryption::DecryptionError::IncorrectPassword,
+                )) => Access::Locked,
+                Err(_) => Access::Unknown,
+            }
+        } else {
+            Access::Unknown
+        };
+        let needs_reader = match primary {
+            Access::Locked => false,
+            Access::Opened(_) => pages,
+            Access::Unknown => pages || require_password,
+        };
+        if !needs_reader
+            || self.bytes.len() > 16 * 1024 * 1024
+            || doc.reference_table.entries.len() > self.max_objects
+        {
+            return Ok((primary, false));
+        }
+        context.check_time()?;
+        let remaining = context.budget().timeout.as_secs_f64() * 1000.0
+            - context.cost_snapshot(true).elapsed_ms.unwrap_or_default();
+        if remaining < 8.0 + self.bytes.len().div_ceil(128 * 1024) as f64 {
+            return Ok((primary, false));
+        }
+        let result = compatibility_access(self.bytes.clone(), self.max_objects, pages);
+        context.check_time()?;
+        Ok((
+            match (primary, result) {
+                (Access::Opened(_), Access::Unknown | Access::Locked) => primary,
+                _ => result,
+            },
+            true,
+        ))
+    }
+
     fn open(context: &mut ProbeContext, request: &ProbeRequest) -> Result<Self> {
         let max_objects = request
             .format_options
@@ -503,7 +803,8 @@ impl PdfSession {
             )));
         }
         Ok(Self {
-            bytes,
+            bytes: Rc::new(bytes),
+            max_objects,
             document,
             repaired,
             repair_source,
@@ -523,191 +824,95 @@ struct PdfFeatureScan {
     has_active_media: bool,
 }
 
-fn feature_evidence(session: &PdfSession, request: &ProbeRequest, path: &str) -> Vec<Evidence> {
+fn uses_object_scan(t: &str) -> bool {
+    matches!(
+        t,
+        "security.has_digital_signature"
+            | "security.signature_count"
+            | "security.has_external_relationships"
+            | "security.has_embedded_files"
+            | "security.has_javascript"
+            | "security.active_content_risk"
+            | "pdf.attachment_count"
+    )
+}
+
+fn feature_evidence<'a>(
+    doc: &Document,
+    targets: impl Iterator<Item = &'a str>,
+    path: &str,
+) -> Vec<Evidence> {
+    // Multiple security answers share one object walk. Access, forms,
+    // annotations and XMP do not need the walk at all.
+    let scan = std::cell::LazyCell::new(|| scan_document_features(doc));
+    let available = document_content_available(doc);
     let mut output = Vec::new();
-    if request.targets.contains("security.password_protected") {
-        output.push(password_protection_evidence(&session.document, path));
-    }
-
-    let content_available = document_content_available(&session.document);
-    let scan = content_available.then(|| scan_document_features(&session.document));
-
-    push_optional_evidence(
-        &mut output,
-        request,
-        "security.has_digital_signature",
-        scan.as_ref()
-            .map(|features| json!(features.signature_count > 0)),
-        Confidence::Exact,
-        path,
-        "PDF signature dictionaries; cryptographic validity was not checked",
-    );
-    push_optional_evidence(
-        &mut output,
-        request,
-        "security.has_external_relationships",
-        scan.as_ref()
-            .map(|features| json!(features.has_external_relationships)),
-        Confidence::Exact,
-        path,
-        "PDF external action/file-spec dictionaries; no external resource was fetched",
-    );
-    push_optional_evidence(
-        &mut output,
-        request,
-        "security.has_embedded_files",
-        scan.as_ref()
-            .map(|features| json!(features.has_embedded_files)),
-        Confidence::Exact,
-        path,
-        "PDF EmbeddedFiles name tree, file specifications, and embedded-file streams",
-    );
-    push_optional_evidence(
-        &mut output,
-        request,
-        "security.signature_count",
-        scan.as_ref()
-            .map(|features| json!(features.signature_count)),
-        Confidence::Exact,
-        path,
-        "PDF signature dictionaries; cryptographic validity was not checked",
-    );
-    push_optional_evidence(
-        &mut output,
-        request,
-        "security.has_javascript",
-        scan.as_ref().map(|features| json!(features.has_javascript)),
-        Confidence::Exact,
-        path,
-        "PDF JavaScript action or JavaScript name tree",
-    );
-
-    if request.targets.contains("security.active_content_risk") {
-        output.push(match scan.as_ref() {
-            Some(features) => Evidence::resolved(
-                "security.active_content_risk",
-                active_content_risk(features),
-                Confidence::High,
-                path,
-                "rule: high=JavaScript/Launch; medium=data action/active media; low=external relationship/embedded file",
+    for target in targets {
+        if !PdfDriver::all_feature_targets().contains(&target) {
+            continue;
+        }
+        let unknown = || Evidence::unresolved(target, deckprobe_core::TargetStatus::Unknown, path);
+        if !available {
+            output.push(unknown());
+            continue;
+        }
+        const SIGNATURE: &str =
+            "PDF signature dictionaries; cryptographic validity was not checked";
+        let (value, source) = match target {
+            "security.has_digital_signature" => (Some(json!(scan.signature_count > 0)), SIGNATURE),
+            "security.signature_count" => (Some(json!(scan.signature_count)), SIGNATURE),
+            "security.has_external_relationships" => (
+                Some(json!(scan.has_external_relationships)),
+                "PDF external action/file-spec dictionaries; no external resource was fetched",
             ),
-            None => Evidence::unresolved(
-                "security.active_content_risk",
-                deckprobe_core::TargetStatus::Unknown,
-                path,
+            "security.has_embedded_files" => (
+                Some(json!(scan.has_embedded_files)),
+                "PDF EmbeddedFiles name tree, file specifications, and embedded-file streams",
             ),
+            "security.has_javascript" => (
+                Some(json!(scan.has_javascript)),
+                "PDF JavaScript action or JavaScript name tree",
+            ),
+            "pdf.attachment_count" => (
+                Some(json!(scan.attachment_count)),
+                "file-specification dictionaries with /EF entries",
+            ),
+            "pdf.annotation_count" => (
+                page_annotation_count(doc).map(|v| json!(v)),
+                "page-tree /Annots arrays",
+            ),
+            "pdf.form_field_count" => (
+                form_field_count(doc).map(|v| json!(v)),
+                "catalog /AcroForm field hierarchy",
+            ),
+            "pdf.has_xmp" => (
+                catalog_has_xmp(doc).map(|v| json!(v)),
+                "catalog /Metadata XML stream",
+            ),
+            "security.active_content_risk" => {
+                output.push(Evidence::resolved(target,active_content_risk(&scan),Confidence::High,path,"rule: high=JavaScript/Launch; medium=data action/active media; low=external relationship/embedded file"));
+                continue;
+            }
+            _ => continue,
+        };
+        output.push(match value {
+            Some(v) => Evidence::resolved(target, v, Confidence::Exact, path, source),
+            None => unknown(),
         });
     }
-
-    let annotation_count = content_available
-        .then(|| page_annotation_count(&session.document))
-        .flatten();
-    push_optional_evidence(
-        &mut output,
-        request,
-        "pdf.annotation_count",
-        annotation_count.map(|value| json!(value)),
-        Confidence::Exact,
-        path,
-        "page-tree /Annots arrays",
-    );
-
-    let form_field_count = content_available
-        .then(|| form_field_count(&session.document))
-        .flatten();
-    push_optional_evidence(
-        &mut output,
-        request,
-        "pdf.form_field_count",
-        form_field_count.map(|value| json!(value)),
-        Confidence::Exact,
-        path,
-        "catalog /AcroForm field hierarchy",
-    );
-    push_optional_evidence(
-        &mut output,
-        request,
-        "pdf.attachment_count",
-        scan.as_ref()
-            .map(|features| json!(features.attachment_count)),
-        Confidence::Exact,
-        path,
-        "file-specification dictionaries with /EF entries",
-    );
-
-    let has_xmp = content_available
-        .then(|| catalog_has_xmp(&session.document))
-        .flatten();
-    push_optional_evidence(
-        &mut output,
-        request,
-        "pdf.has_xmp",
-        has_xmp.map(|value| json!(value)),
-        Confidence::Exact,
-        path,
-        "catalog /Metadata XML stream",
-    );
     output
 }
 
-fn push_optional_evidence(
-    output: &mut Vec<Evidence>,
-    request: &ProbeRequest,
-    target: &str,
-    value: Option<serde_json::Value>,
-    confidence: Confidence,
-    path: &str,
-    source: &str,
-) {
-    if !request.targets.contains(target) {
-        return;
-    }
-    output.push(match value {
-        Some(value) => Evidence::resolved(target, value, confidence, path, source),
-        None => Evidence::unresolved(target, deckprobe_core::TargetStatus::Unknown, path),
-    });
-}
-
-fn password_protection_evidence(document: &Document, path: &str) -> Evidence {
-    if !document.is_encrypted() {
-        return Evidence::resolved(
-            "security.password_protected",
-            false,
-            Confidence::Exact,
-            path,
-            "PDF trailer has no /Encrypt entry",
-        );
-    }
-    match document.authenticate_password("") {
-        Ok(()) => Evidence::resolved(
-            "security.password_protected",
-            false,
-            Confidence::Exact,
-            path,
-            "PDF encryption accepts the empty password",
-        ),
-        Err(lopdf::Error::Decryption(lopdf::encryption::DecryptionError::IncorrectPassword)) => {
-            Evidence::resolved(
-                "security.password_protected",
-                true,
-                Confidence::Exact,
-                path,
-                "PDF encryption rejects the empty password",
-            )
-        }
-        Err(_) => Evidence::unresolved(
-            "security.password_protected",
-            deckprobe_core::TargetStatus::Unknown,
-            path,
-        ),
-    }
-}
-
 fn document_content_available(document: &Document) -> bool {
-    !document.is_encrypted() || document.encryption_state.is_some()
+    document.trailer.get(b"Encrypt").is_err() || document.encryption_state.is_some()
 }
+
+#[cfg(test)]
+thread_local!(static OBJECT_SCANS:std::cell::Cell<usize>=const {std::cell::Cell::new(0)});
 
 fn scan_document_features(document: &Document) -> PdfFeatureScan {
+    #[cfg(test)]
+    OBJECT_SCANS.set(OBJECT_SCANS.get() + 1);
     let mut features = PdfFeatureScan::default();
     let mut pending = document.objects.values().collect::<Vec<_>>();
     while let Some(object) = pending.pop() {
@@ -903,8 +1108,35 @@ fn catalog_dictionary(document: &Document) -> Option<&Dictionary> {
 }
 
 fn normalize_xref_lines(bytes: &[u8]) -> Vec<u8> {
+    // Ignore padding only after a complete EOF marker. Keep all bytes
+    // when a non-padding suffix could contain an incremental update.
+    let end = bytes
+        .iter()
+        .rposition(|b| !b.is_ascii_whitespace() && *b != 0)
+        .map_or(0, |i| i + 1);
+    let bytes = if bytes[..end].ends_with(b"%%EOF") && bytes.len() - end > 1024 {
+        &bytes[..end]
+    } else {
+        bytes
+    };
+    // Some producers put the first subsection on the xref keyword line.
+    // Replace one separator in place only at the declared startxref offset.
+    let offset = bytes
+        .windows(9)
+        .rposition(|s| s == b"startxref")
+        .and_then(|index| {
+            let digits = bytes[index + 9..]
+                .split(|b| b.is_ascii_whitespace())
+                .find(|s| !s.is_empty())?;
+            std::str::from_utf8(digits).ok()?.parse::<usize>().ok()
+        });
     let mut output = Vec::with_capacity(bytes.len());
-    let mut start = 0;
+    let Some(mut start) =
+        offset.filter(|&pos| bytes.get(pos..).is_some_and(|s| s.starts_with(b"xref")))
+    else {
+        return bytes.to_vec();
+    };
+    output.extend_from_slice(&bytes[..start]);
     let mut in_xref = false;
     while start < bytes.len() {
         let end = bytes[start..]
@@ -917,13 +1149,21 @@ fn normalize_xref_lines(bytes: &[u8]) -> Vec<u8> {
         }
         let line = &bytes[start..content_end];
         let trimmed = trim_ascii(line);
-        if trimmed == b"xref" {
+        let inline = offset == Some(start)
+            && line.starts_with(b"xref ")
+            && line.get(5).is_some_and(u8::is_ascii_digit);
+        if trimmed == b"xref" || inline {
             in_xref = true;
         } else if trimmed == b"trailer" {
             in_xref = false;
         }
-        output.extend_from_slice(line);
-        if in_xref && is_short_xref_entry(trimmed) {
+        if inline {
+            output.extend_from_slice(b"xref\n");
+            output.extend_from_slice(&line[5..]);
+        } else {
+            output.extend_from_slice(line);
+        }
+        if in_xref && is_short_xref_entry(line) && end - content_end == 1 {
             output.push(b' ');
         }
         output.extend_from_slice(&bytes[content_end..end]);
@@ -1078,14 +1318,26 @@ fn trim_ascii(mut bytes: &[u8]) -> &[u8] {
     bytes
 }
 
+/// Only a versioned header at offset zero is strong enough to select PDF.
+/// A marker inside an unrelated file cannot identify its outer format.
+pub fn has_header(bytes: &[u8]) -> Result<bool> {
+    if !bytes.starts_with(b"%PDF-") {
+        return Ok(false);
+    }
+    if pdf_version(bytes).is_none() {
+        return Err(DeckProbeError::MalformedInput(
+            "invalid PDF version header".into(),
+        ));
+    }
+    Ok(true)
+}
+
 fn pdf_version(bytes: &[u8]) -> Option<String> {
-    let start = bytes.windows(5).position(|value| value == b"%PDF-")? + 5;
-    let tail = &bytes[start..bytes.len().min(start + 8)];
-    let length = tail
-        .iter()
-        .position(|value| !value.is_ascii_digit() && *value != b'.')
-        .unwrap_or(tail.len());
-    Some(String::from_utf8_lossy(&tail[..length]).into_owned())
+    let version = bytes.strip_prefix(b"%PDF-")?.get(..3)?;
+    if !matches!(version, [b'0'..=b'9', b'.', b'0'..=b'9']) {
+        return None;
+    }
+    Some(String::from_utf8_lossy(version).into_owned())
 }
 
 fn contains_ascii(haystack: &[u8], needle: &[u8]) -> bool {
@@ -1094,22 +1346,75 @@ fn contains_ascii(haystack: &[u8], needle: &[u8]) -> bool {
         .any(|window| window == needle)
 }
 
-fn detect_xref_type(bytes: &[u8]) -> &'static str {
-    let table = contains_ascii(bytes, b"\nxref") || contains_ascii(bytes, b"\rxref");
-    let stream = contains_ascii(bytes, b"/Type/XRef") || contains_ascii(bytes, b"/Type /XRef");
-    match (table, stream) {
-        (true, true) => "hybrid",
-        (true, false) => "table",
-        (false, true) => "stream",
-        _ => "unknown",
-    }
+#[derive(Debug, PartialEq)]
+enum TableKind {
+    Plain,
+    Supplemented(u32),
 }
 
-fn info_dictionary(document: &Document) -> Option<Dictionary> {
+// lopdf consumes /XRefStm while following /Prev. Re-read only the
+// current trailer dictionary from the cached buffer, never page data.
+fn table_kind(doc: &Document, bytes: &[u8]) -> Option<TableKind> {
+    use hayro_syntax::{
+        object::Dict,
+        reader::{Reader, ReaderExt},
+    };
+    if let Ok(link) = doc.trailer.get(b"XRefStm") {
+        return Some(TableKind::Supplemented(
+            u32::try_from(link.as_i64().ok()?).ok()?,
+        ));
+    }
+    let section = bytes.get(doc.xref_start..)?;
+    let tail = &section[section.len().saturating_sub(64 * 1024)..];
+    let pos = tail.windows(7).rposition(|w| w == b"trailer")?;
+    let mut reader = Reader::new(&tail[pos + 7..]);
+    reader.skip_white_spaces_and_comments();
+    let trailer = reader.read_without_context::<Dict<'_>>()?;
+    reader.skip_white_spaces_and_comments();
+    if !reader.tail()?.starts_with(b"startxref") {
+        return None;
+    }
+    if !trailer.contains_key(b"XRefStm") {
+        return Some(TableKind::Plain);
+    }
+    Some(TableKind::Supplemented(
+        u32::try_from(trailer.get::<i32>(b"XRefStm")?).ok()?,
+    ))
+}
+
+fn xref_type(doc: &Document, bytes: &[u8]) -> Option<&'static str> {
+    use lopdf::xref::{XrefEntry, XrefType};
+    if matches!(
+        doc.reference_table.cross_reference_type,
+        XrefType::CrossReferenceStream
+    ) {
+        return Some("stream");
+    }
+    // The table may point to a supplementary stream. Never infer that
+    // from untrusted tokens in page contents, comments or old revisions.
+    let TableKind::Supplemented(offset) = table_kind(doc, bytes)? else {
+        return Some("table");
+    };
+    let id = doc
+        .reference_table
+        .entries
+        .iter()
+        .find_map(|(&number, entry)| match entry {
+            XrefEntry::Normal {
+                offset: pos,
+                generation,
+            } if *pos == offset => Some((number, *generation)),
+            _ => None,
+        })?;
+    let stream = doc.get_object(id).ok()?.as_stream().ok()?;
+    (stream.dict.get(b"Type").ok()?.as_name().ok()? == b"XRef").then_some("hybrid")
+}
+
+fn info_dictionary(document: &Document) -> Option<&Dictionary> {
     let object = document.trailer.get(b"Info").ok()?;
     match object {
-        Object::Reference(id) => document.get_dictionary(*id).ok().cloned(),
-        Object::Dictionary(dictionary) => Some(dictionary.clone()),
+        Object::Reference(id) => document.get_dictionary(*id).ok(),
+        Object::Dictionary(dictionary) => Some(dictionary),
         _ => None,
     }
 }
@@ -1144,6 +1449,68 @@ fn decode_pdf_string(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn xref_kind_follows_the_parsed_section() {
+        use lopdf::xref::XrefType;
+        let mut doc = Document::new();
+        doc.reference_table.cross_reference_type = XrefType::CrossReferenceTable;
+        assert_eq!(
+            xref_type(&doc, b"xref\ntrailer <<>>\nstartxref"),
+            Some("table")
+        );
+        let trailer = b"xref\ntrailer << /XRefStm 123 /Prev 77 >>\nstartxref";
+        assert_eq!(xref_type(&doc, trailer), None);
+        doc.reference_table.entries.insert(
+            4,
+            lopdf::xref::XrefEntry::Normal {
+                offset: 123,
+                generation: 0,
+            },
+        );
+        doc.objects.insert(
+            (4, 0),
+            Object::Stream(lopdf::Stream::new(
+                lopdf::dictionary! {"Type"=>"XRef"},
+                Vec::new(),
+            )),
+        );
+        assert_eq!(xref_type(&doc, trailer), Some("hybrid"));
+        assert_eq!(
+            xref_type(&doc, b"xref\ntrailer << /Info (/XRefStm 123) >>\nstartxref"),
+            Some("table")
+        );
+        doc.trailer.set("XRefStm", 456);
+        assert_eq!(xref_type(&doc, b"xref\ntrailer <<>>\nstartxref"), None);
+        doc.reference_table.cross_reference_type = XrefType::CrossReferenceStream;
+        assert_eq!(
+            xref_type(&doc, b"xref\ntrailer <<>>\nstartxref"),
+            Some("stream")
+        );
+    }
+
+    #[test]
+    fn only_object_features_trigger_a_shared_scan() {
+        let doc = Document::new();
+        OBJECT_SCANS.set(0);
+        feature_evidence(
+            &doc,
+            ["security.password_protected", "pdf.has_xmp"].into_iter(),
+            "test",
+        );
+        assert_eq!(OBJECT_SCANS.get(), 0);
+        feature_evidence(
+            &doc,
+            [
+                "security.has_digital_signature",
+                "pdf.attachment_count",
+                "security.signature_count",
+            ]
+            .into_iter(),
+            "test",
+        );
+        assert_eq!(OBJECT_SCANS.get(), 1);
+    }
+
     fn name(value: &[u8]) -> Object {
         Object::Name(value.to_vec())
     }
@@ -1166,6 +1533,38 @@ mod tests {
         let normalized = normalize_xref_lines(&pdf);
         let document = Document::load_mem(&normalized).unwrap();
         assert_eq!(document.get_pages().len(), 0);
+    }
+
+    #[test]
+    fn recovery_handles_inline_subsections_and_padding_without_editing_payloads() {
+        let mut pdf = b"%PDF-1.4\n% xref 0 3\n".to_vec();
+        let catalog = pdf.len();
+        pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+        let pages = pdf.len();
+        pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n");
+        // A bare CR before xref is also a valid PDF line ending.
+        *pdf.last_mut().unwrap() = b'\r';
+        let offset = pdf.len();
+        pdf.extend_from_slice(format!("xref 0 3\r\n0000000000 65535 f\r\n{catalog:010} 00000 n\r\n{pages:010} 00000 n\r\ntrailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF").as_bytes());
+        pdf.resize(pdf.len() + 200_000, 0);
+        let recovered = normalize_xref_lines(&pdf);
+        assert_eq!(&recovered[..offset], &pdf[..offset]);
+        let mut doc = Document::load_mem(&recovered).unwrap();
+        assert_eq!(checked_page_count(&doc), Some(0));
+        doc.get_dictionary_mut((2, 0))
+            .unwrap()
+            .set("Kids", Object::Array(vec![Object::Reference((3, 0))]));
+        assert_eq!(checked_page_count(&doc), None);
+        doc.objects.insert(
+            (3, 0),
+            Object::Dictionary(lopdf::dictionary! {"Type"=>"Page"}),
+        );
+        assert_eq!(checked_page_count(&doc), Some(1));
+        doc.get_dictionary_mut((2, 0))
+            .unwrap()
+            .set("Kids", Object::Array(vec![Object::Reference((2, 0))]));
+        assert_eq!(checked_page_count(&doc), None);
+        assert_eq!(checked_page_count(&Document::new()), None);
     }
 
     #[test]

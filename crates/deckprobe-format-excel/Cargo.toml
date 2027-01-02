@@ -10,4 +10,5 @@ rust-version.workspace = true
 deckprobe-core = { path = "../deckprobe-core" }
 deckprobe-format-ooxml = { path = "../deckprobe-format-ooxml" }
 serde_json.workspace = true
+quick-xml.workspace = true
 
