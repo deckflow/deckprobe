@@ -469,6 +469,9 @@ impl FormatDriver for PowerPointDriver {
             plan.piggyback_targets.clear();
         }
         let mut output = Vec::new();
+        let wanted = |field: &str| {
+            request.targets.contains(field) || plan.piggyback_targets.iter().any(|v| v == field)
+        };
         for path in &plan.paths {
             context.check_time()?;
             match path.as_str() {
@@ -503,83 +506,41 @@ impl FormatDriver for PowerPointDriver {
                 }
                 "powerpoint.part_inventory" => {
                     let names = session.as_ref().expect("package session").entry_names();
-                    let master_count = count_parts(names, "ppt/slideMasters/slideMaster", ".xml");
-                    let layout_count = count_parts(names, "ppt/slideLayouts/slideLayout", ".xml");
-                    let notes_count = count_parts(names, "ppt/notesSlides/notesSlide", ".xml");
-                    output.extend([
-                        Evidence::resolved(
-                            "powerpoint.master_count",
-                            json!(master_count),
-                            Confidence::Exact,
-                            path,
-                            "OPC entry inventory",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.layout_count",
-                            json!(layout_count),
-                            Confidence::Exact,
-                            path,
-                            "OPC entry inventory",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.notes_slide_count",
-                            json!(notes_count),
-                            Confidence::Exact,
-                            path,
-                            "OPC entry inventory",
-                        ),
-                    ]);
+                    for (target, prefix) in [
+                        ("powerpoint.master_count", "ppt/slideMasters/slideMaster"),
+                        ("powerpoint.layout_count", "ppt/slideLayouts/slideLayout"),
+                        ("powerpoint.notes_slide_count", "ppt/notesSlides/notesSlide"),
+                    ] {
+                        if wanted(target) {
+                            output.push(Evidence::resolved(
+                                target,
+                                json!(count_parts(names, prefix, ".xml")),
+                                Confidence::Exact,
+                                path,
+                                "OPC entry inventory",
+                            ));
+                        }
+                    }
                 }
                 "powerpoint.asset_inventory" => {
-                    let smartart_count = session.as_mut().expect("package session")
-                        .unique_content_type_part_count(context,
-                            "application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml")?;
-                    let image_count = session
-                        .as_mut()
-                        .expect("package session")
-                        .unique_image_asset_part_count(context, "ppt/media/")?;
-                    let media_count = session
-                        .as_mut()
-                        .expect("package session")
-                        .unique_media_asset_part_count(context, "ppt/media/")?;
-                    let names = session.as_ref().expect("package session").entry_names();
-                    output.extend([
-                        Evidence::resolved(
-                            "powerpoint.smartart_data_part_count",
-                            json!(smartart_count),
+                    let package = session.as_mut().expect("package session");
+                    for target in request.targets.iter().chain(&plan.piggyback_targets) {
+                        let (count,source)=match target.as_str(){
+                            "powerpoint.smartart_data_part_count"=>(package.unique_content_type_part_count(context,"application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml")?,"declared and present unique SmartArt data parts"),
+                            "powerpoint.chart_part_count"=>(count_unique_parts(package.entry_names(),"ppt/charts/chart",".xml"),"unique PowerPoint chart XML parts"),
+                            "powerpoint.unique_image_asset_count"=>(package.unique_image_asset_part_count(context,"ppt/media/")?,"unique image asset parts under ppt/media/"),
+                            "powerpoint.unique_media_asset_count"=>(package.unique_media_asset_part_count(context,"ppt/media/")?,"unique audio/video asset parts under ppt/media/"),
+                            "powerpoint.comment_part_count"=>(count_unique_parts(package.entry_names(),"ppt/comments/",".xml"),"unique PowerPoint comment XML parts"),
+                            _=>continue,
+                        };
+                        output.push(Evidence::resolved(
+                            target,
+                            json!(count),
                             Confidence::Exact,
                             path,
-                            "declared and present unique SmartArt data parts",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.chart_part_count",
-                            json!(count_unique_parts(names, "ppt/charts/chart", ".xml")),
-                            Confidence::Exact,
-                            path,
-                            "unique PowerPoint chart XML parts",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.unique_image_asset_count",
-                            json!(image_count),
-                            Confidence::Exact,
-                            path,
-                            "unique image asset parts under ppt/media/",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.unique_media_asset_count",
-                            json!(media_count),
-                            Confidence::Exact,
-                            path,
-                            "unique audio/video asset parts under ppt/media/",
-                        ),
-                        Evidence::resolved(
-                            "powerpoint.comment_part_count",
-                            json!(count_unique_parts(names, "ppt/comments/", ".xml")),
-                            Confidence::Exact,
-                            path,
-                            "unique PowerPoint comment XML parts",
-                        ),
-                    ]);
+                            source,
+                        ));
+                    }
                 }
                 slide_objects::VISIBILITY => {
                     let value = slide_objects::inventory(
@@ -620,10 +581,6 @@ impl FormatDriver for PowerPointDriver {
                         request,
                         mode,
                     )?;
-                    let wanted = |field: &str| {
-                        request.targets.contains(field)
-                            || plan.piggyback_targets.iter().any(|v| v == field)
-                    };
                     if mode == slide_objects::Mode::Objects && wanted(slide_objects::SUMMARY) {
                         output.push(Evidence::resolved(
                             slide_objects::SUMMARY,

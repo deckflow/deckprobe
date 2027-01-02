@@ -498,8 +498,12 @@ fn count_unique_typed_parts(
     let prefix = prefix.to_ascii_lowercase();
     names
         .iter()
+        .filter(|name| {
+            name.as_bytes()
+                .get(..prefix.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(prefix.as_bytes()))
+        })
         .map(|name| name.to_ascii_lowercase())
-        .filter(|name| name.starts_with(&prefix))
         .filter(|name| {
             let content_type = content_types.overrides.get(name).or_else(|| {
                 name.rsplit_once('.')
@@ -1208,12 +1212,18 @@ pub fn first_element_attributes(xml: &str, wanted: &str) -> Option<BTreeMap<Stri
 }
 
 pub fn count_unique_parts(names: &[String], prefix: &str, suffix: &str) -> usize {
-    let prefix = prefix.to_ascii_lowercase();
-    let suffix = suffix.to_ascii_lowercase();
     names
         .iter()
+        .filter(|name| {
+            let bytes = name.as_bytes();
+            bytes
+                .get(..prefix.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(prefix.as_bytes()))
+                && bytes
+                    .get(bytes.len().saturating_sub(suffix.len())..)
+                    .is_some_and(|s| s.eq_ignore_ascii_case(suffix.as_bytes()))
+        })
         .map(|name| name.to_ascii_lowercase())
-        .filter(|name| name.starts_with(&prefix) && name.ends_with(&suffix))
         .collect::<BTreeSet<_>>()
         .len()
 }
