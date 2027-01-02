@@ -124,3 +124,49 @@ fn page_text_does_not_define_xref_kind() {
     .unwrap();
     assert_eq!(report.results["pdf.xref_type"].value, Some(json!("table")));
 }
+
+#[test]
+fn optional_access_reuses_evidence_without_opening_again() {
+    for targets in [
+        vec!["page_count"],
+        vec!["has_digital_signature", "page_count"],
+        vec!["encrypted"],
+    ] {
+        let needs_count = targets.contains(&"page_count");
+        let report = probe_bytes(
+            "in.pdf",
+            RESTRICTED,
+            ProbeOptions {
+                targets: targets.into_iter().map(String::from).collect(),
+                optional_targets: [
+                    "password_protected",
+                    "page_tree_readable",
+                    "form_field_count",
+                    "annotation_count",
+                ]
+                .map(String::from)
+                .to_vec(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            report.results["security.password_protected"].value,
+            needs_count.then(|| json!(false))
+        );
+        assert_eq!(
+            report
+                .execution
+                .paths
+                .iter()
+                .any(|s| s == "pdf.compatibility"),
+            needs_count
+        );
+        assert_eq!(
+            report.results.contains_key("pdf.page_tree_readable"),
+            needs_count
+        );
+        assert!(!report.results.contains_key("pdf.form_field_count"));
+        assert!(!report.results.contains_key("pdf.annotation_count"));
+    }
+}

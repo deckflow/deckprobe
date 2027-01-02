@@ -609,7 +609,7 @@ roots fail even when a filename suggests a winner. See the
 
 ## How probing works
 
-[Four design principles](docs/PROBE-DESIGN.md) guide the engine. Prefer reliable evidence within the latency budget, support document, content and object queries, share reads, and adapt progressively to the file and the remaining budget. Metadata paths that require a whole PDF can expand from 16 MiB to 128 MiB and from 500 ms to at most 900 ms. Explicit limits take precedence. Check `BUDGET_EXPANDED` and `execution.actual_cost` for the decision and cost.
+[Four design principles](docs/PROBE-DESIGN.md) guide the engine. Prefer reliable evidence within the latency budget, support document, content and object queries, share reads, and adapt progressively to the file and the remaining budget. Optional fields reuse existing evidence. They should never trigger a costly scan or another parser. Metadata paths that require a whole PDF can expand from 16 MiB to 128 MiB and from 500 ms to at most 900 ms. Explicit limits take precedence. Check `BUDGET_EXPANDED` and `execution.actual_cost` for the decision and cost.
 
 **Scope** describes what you need. **Budget** limits what the engine may spend. A single slide's objects may be inexpensive to inspect even in a large presentation. A file-level question such as counting hidden slides can require reading every slide.
 

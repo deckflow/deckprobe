@@ -18,7 +18,7 @@ metadata:
 
 # DeckProbe
 
-Prefer reliable evidence within the time limit. Choose document, content or object targets as needed. Combine related targets in one request. Let the engine adapt to the input and available evidence before raising a budget.
+Prefer reliable evidence within the time limit. Choose document, content or object targets as needed. Combine related targets in one request. Optional fields reuse existing evidence. They should never trigger a costly scan or another parser. Let the engine adapt to the input and available evidence before raising a budget.
 
 For a PDF, request `-t encrypted,password_protected,page_tree_readable,page_count` together. An encrypted PDF may open normally. If a password is required, stop and request an accessible copy. Preserve unknown counts. Page-tree access does not establish permission to copy content.
 

@@ -246,7 +246,7 @@ impl FormatDriver for PdfDriver {
 
     fn paths(&self, request: &ProbeRequest) -> Result<Vec<PathDescriptor>> {
         self.validate_options(request)?;
-        Ok(vec![
+        let mut paths = vec![
             PathDescriptor::new(
                 "pdf.header",
                 Self::identity_targets(),
@@ -297,7 +297,33 @@ impl FormatDriver for PdfDriver {
                 Confidence::High,
                 110,
             ),
-        ])
+        ];
+        // Do this before planning so --plan and execution agree. A shared
+        // buffer alone does not pay for an extra tree or object traversal.
+        if !request.optional_targets.is_empty() {
+            let pages = request.targets.contains("pdf.page_count")
+                || request.targets.contains("pdf.page_tree_readable");
+            let objects = request.targets.iter().any(|t| uses_object_scan(t));
+            for path in &mut paths {
+                if path.id == "pdf.document_structure"
+                    && request
+                        .optional_targets
+                        .contains("security.password_protected")
+                {
+                    path.targets.push("security.password_protected".into());
+                }
+                path.targets.retain(|t| {
+                    !request.optional_targets.contains(t)
+                        || match t.as_str() {
+                            "pdf.page_count" | "pdf.page_tree_readable" => pages,
+                            "pdf.annotation_count" | "pdf.form_field_count" => false,
+                            t if uses_object_scan(t) => objects,
+                            _ => true,
+                        }
+                });
+            }
+        }
+        Ok(paths)
     }
 
     fn requires_full_input(&self, plan: &ExecutionPlan) -> bool {
@@ -511,7 +537,12 @@ impl FormatDriver for PdfDriver {
                     let session = session.as_ref().expect("PDF session");
                     output.extend(feature_evidence(
                         &session.document,
-                        request.targets.iter().map(String::as_str),
+                        request
+                            .targets
+                            .iter()
+                            .chain(&plan.piggyback_targets)
+                            .map(String::as_str)
+                            .filter(|t| *t != "security.password_protected"),
                         path,
                     ));
                 }
@@ -523,6 +554,24 @@ impl FormatDriver for PdfDriver {
             }
         }
         if let Some(session) = session {
+            if wants("security.password_protected") {
+                let path = plan
+                    .paths
+                    .iter()
+                    .find(|p| p.contains("features") || p.ends_with("assessment"))
+                    .map_or("pdf.document_structure", String::as_str);
+                if request.targets.contains("security.password_protected")
+                    || document_content_available(&session.document)
+                {
+                    output.push(password_protection_evidence(&session.document, path));
+                } else {
+                    output.push(Evidence::unresolved(
+                        "security.password_protected",
+                        deckprobe_core::TargetStatus::Unknown,
+                        path,
+                    ));
+                }
+            }
             session.verify_access(context, request, &mut output)?;
         }
         context.check_time()?;
@@ -672,7 +721,7 @@ impl PdfSession {
             .any(|e| e.target == COUNT && e.value.is_some());
         let mut path = "pdf.document_structure";
         let needs_count = request.targets.contains(COUNT) || request.targets.contains(TREE);
-        let needs_password = password.is_some() && locked.is_none();
+        let needs_password = request.targets.contains(PASSWORD) && locked.is_none();
         if self.document.trailer.get(b"Encrypt").is_ok()
             && locked != Some(true)
             && ((needs_count && !readable) || needs_password)
@@ -805,6 +854,19 @@ struct PdfFeatureScan {
     has_active_media: bool,
 }
 
+fn uses_object_scan(t: &str) -> bool {
+    matches!(
+        t,
+        "security.has_digital_signature"
+            | "security.signature_count"
+            | "security.has_external_relationships"
+            | "security.has_embedded_files"
+            | "security.has_javascript"
+            | "security.active_content_risk"
+            | "pdf.attachment_count"
+    )
+}
+
 fn feature_evidence<'a>(
     doc: &Document,
     targets: impl Iterator<Item = &'a str>,
@@ -816,10 +878,6 @@ fn feature_evidence<'a>(
     let available = document_content_available(doc);
     let mut output = Vec::new();
     for target in targets {
-        if target == "security.password_protected" {
-            output.push(password_protection_evidence(doc, path));
-            continue;
-        }
         if !PdfDriver::all_feature_targets().contains(&target) {
             continue;
         }
