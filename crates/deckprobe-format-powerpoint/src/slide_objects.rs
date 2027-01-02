@@ -16,7 +16,8 @@ use std::rc::Rc;
 use deckprobe_core::{DeckProbeError, ProbeContext, ProbeRequest, Result};
 use deckprobe_format_ooxml::drawings::{MAX_OUTPUT_BYTES, OutputBudget};
 use deckprobe_format_ooxml::tree::{
-    Node, Ns, TreeError, alternate_branch, clip, integer, is_false, is_true, parse_tree,
+    Node, Ns, TreeError, alternate_branch, clip, integer, is_false, is_true, parse_projected,
+    parse_tree,
 };
 use deckprobe_format_ooxml::{
     OoxmlSession, Relationship, parse_relationships, relationships_part_name, resolve_part_target,
@@ -185,17 +186,18 @@ pub fn inventory<R: Read + Seek>(
             return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
         }
     };
-    let presentation = match parse_tree(&presentation, &mut || time_left(context)) {
-        Ok(tree) => tree,
-        Err(TreeError::Budget(message)) => {
-            scan.stop(message);
-            return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
-        }
-        Err(error) => {
-            scan.issue(error.code(), error.message(), None, Some(PRESENTATION_PART));
-            return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
-        }
-    };
+    let presentation =
+        match super::presentation_tree(&presentation, true, &mut || time_left(context)) {
+            Ok((tree, _)) => tree,
+            Err(TreeError::Budget(message)) => {
+                scan.stop(message);
+                return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
+            }
+            Err(error) => {
+                scan.issue(error.code(), error.message(), None, Some(PRESENTATION_PART));
+                return Ok(scan.finish(requested, None, 0, Vec::new(), Value::Null, Vec::new()));
+            }
+        };
     if !presentation.is(Ns::P, "presentation") {
         return Err(DeckProbeError::MalformedInput(
             "expected presentation root".into(),
@@ -276,7 +278,7 @@ fn time_left(context: &ProbeContext) -> Option<String> {
 }
 
 enum PartRead {
-    Text(String),
+    Text(std::sync::Arc<String>),
     Missing,
     Stopped,
 }
@@ -444,7 +446,7 @@ impl<R: Read + Seek> Scan<'_, R> {
         let Some(stored) = self.session.stored_name(name).map(str::to_owned) else {
             return Ok(PartRead::Missing);
         };
-        match self.session.read_text(self.context, &stored) {
+        match self.session.read_shared(self.context, &stored) {
             Ok(Some(text)) => Ok(PartRead::Text(text)),
             Ok(None) => Ok(PartRead::Missing),
             Err(DeckProbeError::BudgetExceeded(message)) => {
@@ -558,7 +560,28 @@ impl<R: Read + Seek> Scan<'_, R> {
             }
         };
         let context = self.context;
-        let tree = match parse_tree(&xml, &mut || time_left(context)) {
+        // Visibility uses the root only. Summary needs object kinds and
+        // media markers, but never rich text, transforms or animation data.
+        let parsed = match self.mode {
+            Mode::Visibility => parse_projected(&xml, &mut || time_left(context), |_, _, _| false),
+            Mode::Summary => {
+                parse_projected(&xml, &mut || time_left(context), |parents, ns, name| {
+                    if parents.len() == 1 {
+                        return ns == Ns::P && name == b"cSld";
+                    }
+                    if parents.last().is_some_and(|n| n.is(Ns::A, "graphicData")) {
+                        return false;
+                    }
+                    !(ns == Ns::P
+                        && matches!(
+                            name,
+                            b"txBody" | b"spPr" | b"grpSpPr" | b"blipFill" | b"style"
+                        ))
+                })
+            }
+            Mode::Objects | Mode::Motion => parse_tree(&xml, &mut || time_left(context)),
+        };
+        let tree = match parsed {
             Ok(tree) => tree,
             Err(TreeError::Budget(message)) => {
                 self.stop(message);

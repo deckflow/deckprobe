@@ -638,35 +638,15 @@ impl FormatDriver for PowerPointDriver {
                     let xml = session
                         .as_mut()
                         .expect("package session")
-                        .read_text(context, "ppt/presentation.xml")?
+                        .read_shared(context, "ppt/presentation.xml")?
                         .ok_or_else(|| {
                             DeckProbeError::MalformedInput(
                                 "missing ppt/presentation.xml".to_owned(),
                             )
                         })?;
-                    // Only the canonical p:presentation/p:sldIdLst lists slides.
-                    // Section lists (p14:sectionLst) reference the same IDs again.
-                    let mut count = 0usize;
-                    let root = parse_projected(
-                        &xml,
-                        &mut || context.check_time().err().map(|e| e.to_string()),
-                        |parents, ns, name| {
-                            if ns != Ns::P {
-                                return false;
-                            }
-                            match parents {
-                                [root] if name == b"sldIdLst" => {
-                                    root.child(Ns::P, "sldIdLst").is_none()
-                                }
-                                [_] if name == b"sldSz" => true,
-                                [_, list] if list.is(Ns::P, "sldIdLst") && name == b"sldId" => {
-                                    count += 1;
-                                    false
-                                }
-                                _ => false,
-                            }
-                        },
-                    )
+                    let (root, count) = presentation_tree(&xml, false, &mut || {
+                        context.check_time().err().map(|e| e.to_string())
+                    })
                     .map_err(|e| match e {
                         TreeError::Budget(m) | TreeError::TooLarge(m) => {
                             DeckProbeError::BudgetExceeded(m)
@@ -773,4 +753,29 @@ fn gcd(mut left: u64, mut right: u64) -> u64 {
         right = next;
     }
     left
+}
+
+fn presentation_tree(
+    xml: &str,
+    keep_ids: bool,
+    budget: &mut dyn FnMut() -> Option<String>,
+) -> std::result::Result<(Node, usize), TreeError> {
+    // Only the canonical p:presentation/p:sldIdLst lists slides.
+    // Section lists (p14:sectionLst) reference the same IDs again.
+    let mut count = 0usize;
+    let root = parse_projected(xml, budget, |parents, ns, name| {
+        if ns != Ns::P {
+            return false;
+        }
+        match parents {
+            [root] if name == b"sldIdLst" => root.child(Ns::P, "sldIdLst").is_none(),
+            [_] if name == b"sldSz" => true,
+            [_, list] if list.is(Ns::P, "sldIdLst") && name == b"sldId" => {
+                count += 1;
+                keep_ids
+            }
+            _ => false,
+        }
+    })?;
+    Ok((root, count))
 }

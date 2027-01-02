@@ -168,7 +168,7 @@ pub struct OoxmlSession<R: Read + Seek> {
     entry_names: Vec<String>,
     folded_entries: std::sync::OnceLock<HashMap<String, usize>>,
     properties: HashMap<String, Arc<BTreeMap<String, String>>>,
-    text_cache: HashMap<String, String>,
+    text_cache: HashMap<String, Arc<String>>,
     content_types_cache: Option<Arc<PartContentTypes>>,
     security_cache: Option<OoxmlSecurityInventory>,
 }
@@ -269,7 +269,7 @@ impl<R: Read + Seek> OoxmlSession<R> {
     ) -> Result<Arc<BTreeMap<String, String>>> {
         if !self.properties.contains_key(name) {
             let map = self
-                .read_text(context, name)?
+                .read_shared(context, name)?
                 .map(|xml| element_text_map(&xml))
                 .unwrap_or_default();
             self.properties.insert(name.into(), map.into());
@@ -302,6 +302,15 @@ impl<R: Read + Seek> OoxmlSession<R> {
     }
 
     pub fn read_text(&mut self, context: &ProbeContext, name: &str) -> Result<Option<String>> {
+        Ok(self.read_shared(context, name)?.map(|s| (*s).clone()))
+    }
+
+    /// Reuse the decompressed buffer across probes in this session.
+    pub fn read_shared(
+        &mut self,
+        context: &ProbeContext,
+        name: &str,
+    ) -> Result<Option<Arc<String>>> {
         if let Some(value) = self.text_cache.get(name) {
             return Ok(Some(value.clone()));
         }
@@ -339,6 +348,7 @@ impl<R: Read + Seek> OoxmlSession<R> {
                 "incorrect uncompressed length for {name}"
             )));
         }
+        let value = Arc::new(value);
         self.text_cache.insert(name.to_owned(), value.clone());
         Ok(Some(value))
     }
@@ -372,7 +382,7 @@ impl<R: Read + Seek> OoxmlSession<R> {
             .collect::<Vec<_>>();
         for name in relationship_parts {
             context.check_time()?;
-            let Some(xml) = self.read_text(context, &name)? else {
+            let Some(xml) = self.read_shared(context, &name)? else {
                 continue;
             };
             let relationship_facts = parse_relationship_facts(&xml, &name)?;
@@ -469,7 +479,7 @@ impl<R: Read + Seek> OoxmlSession<R> {
             return Ok(content_types.clone());
         }
         let xml = self
-            .read_text(context, "[Content_Types].xml")?
+            .read_shared(context, "[Content_Types].xml")?
             .ok_or_else(|| {
                 DeckProbeError::MalformedInput("missing [Content_Types].xml".to_owned())
             })?;
